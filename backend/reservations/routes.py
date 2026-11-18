@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 
+from ..core.auth import login_required
 from ..core.extensions import db
 from ..core.validation import body, parse_date, parse_time
 from ..customers.models import Customer
@@ -50,6 +51,7 @@ def list_customer_reservations_by_phone(phone):
 
 
 @bp.get("/api/restaurants/<int:restaurant_id>/reservations")
+@login_required
 def list_restaurant_reservations(restaurant_id):
     """Reservas del restaurante en una fecha (?date=AAAA-MM-DD) y, opcionalmente, a una hora (?time=HH:MM)."""
     db.get_or_404(Restaurant, restaurant_id)

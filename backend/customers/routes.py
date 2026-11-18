@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify
 
+from ..core.auth import login_required
 from ..core.extensions import db
 from ..core.validation import body
 from . import service
@@ -9,6 +10,7 @@ bp = Blueprint("customers", __name__)
 
 
 @bp.get("/api/customers")
+@login_required
 def list_customers():
     return jsonify([service.customer_json(c) for c in Customer.query.order_by(Customer.id)])
 

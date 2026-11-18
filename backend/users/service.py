@@ -9,6 +9,8 @@ from ..core.validation import id_field, text_field
 from ..restaurants.models import Restaurant
 from .models import User, UserRestaurant
 
+MIN_PASSWORD_LENGTH = 8  # ponytail: minimum viable password policy
+
 
 def user_json(user):
     data = {"id": user.id, "username": user.username}
@@ -18,11 +20,7 @@ def user_json(user):
 
 
 def acting_user(data):
-    """El usuario que hace una acción (comanda, factura...). Llega en Bearer header, sesión o data['user_id']."""
-    from ..core.auth import get_auth_user
-    auth_user = get_auth_user()
-    if auth_user is not None:
-        return auth_user
+    """El usuario que hace una acción (comanda, factura...). Llega en data['user_id']."""
     uid = data.get("user_id") if isinstance(data, dict) else None
     if not uid:
         raise ApiError("El usuario es obligatorio.", 400)
@@ -37,13 +35,11 @@ def authenticate_user(username, password):
     user = User.query.filter_by(username=username).first()
     if not user:
         raise ApiError("Usuario o contraseña incorrectos.", 401)
-    if user.password_hash:
-        if not password or not check_password_hash(user.password_hash, password):
-            raise ApiError("Usuario o contraseña incorrectos.", 401)
-    elif password:
-        # ponytail: asigna contraseña en el primer inicio para usuarios antiguos sin hash
-        user.password_hash = generate_password_hash(password)
-        db.session.commit()
+    if not user.password_hash:
+        # ponytail: users without a password must reset via email, not login with any string
+        raise ApiError("Cuenta sin contraseña. Usa 'Olvidé mi contraseña' para activarla.", 401)
+    if not password or not check_password_hash(user.password_hash, password):
+        raise ApiError("Usuario o contraseña incorrectos.", 401)
     return user
 
 
@@ -58,6 +54,8 @@ def create_user(data):
         if User.query.filter_by(email=email).first():
             raise ApiError("Ese correo electrónico ya está registrado.", 409)
     password = text_field(data, "password", "La contraseña", 128, required=False)
+    if password and len(password) < MIN_PASSWORD_LENGTH:
+        raise ApiError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.")
     pwd_hash = generate_password_hash(password) if password else None
     user = User(username=username, email=email, password_hash=pwd_hash)
     db.session.add(user)
@@ -81,6 +79,8 @@ def update_user(user, data):
         user.email = new_email
     if "password" in data:
         password = text_field(data, "password", "La contraseña", 128, required=False)
+        if password and len(password) < MIN_PASSWORD_LENGTH:
+            raise ApiError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.")
         user.password_hash = generate_password_hash(password) if password else None
     db.session.commit()
     return user
@@ -117,6 +117,8 @@ def reset_password_with_token(token, new_password):
     user = db.session.get(User, user_id)
     if not user:
         raise ApiError("Usuario no encontrado.", 404)
+    if len(new_password) < MIN_PASSWORD_LENGTH:
+        raise ApiError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.")
     user.password_hash = generate_password_hash(new_password)
     db.session.commit()
     return user

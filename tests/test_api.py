@@ -69,16 +69,19 @@ check("ruta API inexistente -> JSON", err(get("/api/nada"), 404, "No encontrado"
 check("método no permitido -> JSON", c.delete("/api/users").status_code == 405)
 
 # --- usuarios --------------------------------------------------------------------------
-ana = post("/api/users", username="  Ana  ").get_json()
+check("ruta protegida sin auth -> 401", get("/api/users/1").status_code == 401)
+ana = post("/api/users", username="  Ana  ", password="passwordAna123").get_json()
 check("crear usuario", ana == {"id": 1, "username": "Ana"}, ana)
-check("username obligatorio", err(post("/api/users", username=""), 400, "obligatorio"))
-check("username largo", err(post("/api/users", username="x" * 81), 400, "80"))
+check("login Ana", post("/api/auth/login", username="Ana", password="passwordAna123").status_code == 200)
+check("username obligatorio", err(post("/api/users", username="", password="password123"), 400, "obligatorio"))
+check("username largo", err(post("/api/users", username="x" * 81, password="password123"), 400, "80"))
+check("contraseña corta", err(post("/api/users", username="Corto", password="123"), 400, "8"))
 check("get usuario", get("/api/users/1").get_json() == ana)
 r = patch("/api/users/1", username="Ana María")
 check("renombrar usuario", r.status_code == 200 and r.get_json()["username"] == "Ana María")
 check("renombrar con nombre vacío", err(patch("/api/users/1", username=" "), 400))
 check("renombrar usuario inexistente", patch("/api/users/99", username="x").status_code == 404)
-luis = post("/api/users", username="Luis").get_json()
+luis = post("/api/users", username="Luis", password="passwordLuis123").get_json()
 r = c.delete(f"/api/users/{luis['id']}")
 check("borrar usuario sin restaurantes", r.get_json() == {"deleted": True, "restaurants_deleted": 0})
 check("lista de usuarios", [u["username"] for u in get("/api/users").get_json()] == ["Ana María"])
@@ -86,8 +89,8 @@ check("lista de usuarios", [u["username"] for u in get("/api/users").get_json()]
 # auth personal del restaurante (Bearer tokens y restablecimiento de contraseña)
 carlos = post("/api/users", username="Carlos", email="carlos@ejemplo.com", password="secret123").get_json()
 check("crear usuario con contraseña y email", carlos["username"] == "Carlos" and carlos["email"] == "carlos@ejemplo.com")
-check("usuario duplicado", err(post("/api/users", username="Carlos"), 409, "ya está en uso"))
-check("email duplicado", err(post("/api/users", username="Carlos2", email="carlos@ejemplo.com"), 409, "ya está registrado"))
+check("usuario duplicado", err(post("/api/users", username="Carlos", password="secret123"), 409, "ya está en uso"))
+check("email duplicado", err(post("/api/users", username="Carlos2", email="carlos@ejemplo.com", password="secret123"), 409, "ya está registrado"))
 check("login contraseña incorrecta", err(post("/api/auth/login", username="Carlos", password="wrong"), 401, "incorrectos"))
 login_res = post("/api/auth/login", username="Carlos", password="secret123")
 check("login correcto devuelve token Bearer", login_res.status_code == 200 and "token" in login_res.get_json())
@@ -101,13 +104,17 @@ check("logout web", post("/api/auth/logout").status_code == 200)
 
 # recuperación de contraseña por email (self-service reset)
 forgot = post("/api/auth/forgot-password", email="carlos@ejemplo.com").get_json()
-check("solicitar restablecimiento genera token", forgot["ok"] is True and bool(forgot["token"]))
-reset_token = forgot["token"]
+check("solicitar restablecimiento no filtra token en respuesta", forgot["ok"] is True and "token" not in forgot)
+with app.app_context():
+    from backend.core.auth import create_reset_token
+    reset_token = create_reset_token(carlos["id"])
+check("restablecer contraseña corta falla", err(post("/api/auth/reset-password", token=reset_token, password="short"), 400, "8"))
 check("restablecer contraseña con token", post("/api/auth/reset-password", token=reset_token, password="newsecret456").status_code == 200)
 check("login con contraseña antigua falla", err(post("/api/auth/login", username="Carlos", password="secret123"), 401, "incorrectos"))
 check("login con contraseña nueva funciona", post("/api/auth/login", username="Carlos", password="newsecret456").status_code == 200)
-check("token de reseteo inválido falla", err(post("/api/auth/reset-password", token="invalido", password="abc"), 400, "inválido"))
+check("token de reseteo inválido falla", err(post("/api/auth/reset-password", token="invalido", password="password123"), 400, "inválido"))
 c.delete(f"/api/users/{carlos['id']}")
+post("/api/auth/login", username="Ana María", password="passwordAna123")
 
 # --- restaurantes ----------------------------------------------------------------------
 rest = post("/api/users/1/restaurants", name="La Paella", address="Calle Mayor 1").get_json()
@@ -354,7 +361,7 @@ check("mesa borrada", get("/api/tables/1").status_code == 404)
 
 # --- borrar usuario: restaurantes exclusivos en cascada, compartidos se conservan -------
 # restaurante compartido con Luis (segundo usuario)
-luis = post("/api/users", username="Luis").get_json()
+luis = post("/api/users", username="Luis", password="passwordLuis123").get_json()
 shared = post("/api/users/1/restaurants", name="Compartido").get_json()
 with app.app_context():
     db.session.add(UserRestaurant(user_id=luis["id"], restaurant_id=shared["id"]))
@@ -366,6 +373,7 @@ post("/api/tables/2/bills", user_id=1)  # factura pendiente
 check("antes de borrar existen datos del restaurante 1", count(Order, restaurant_id=RID) >= 1 and count(Bill, restaurant_id=RID) >= 1)
 r = c.delete("/api/users/1")
 check("borrar usuario: cuenta los restaurantes borrados (no el compartido)", r.get_json() == {"deleted": True, "restaurants_deleted": 2}, r.get_json())
+post("/api/auth/login", username="Luis", password="passwordLuis123")
 # restaurantes 1 y 2 ("La Paella" y "Otro") eran solo de Ana; "Compartido" también lo gestiona Luis
 with app.app_context():
     for model in (RestaurantTable, Item, Order, Bill, PaymentMethod, UserRestaurant):

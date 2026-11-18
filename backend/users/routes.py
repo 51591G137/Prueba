@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request, session
 
-from ..core.auth import create_access_token, get_auth_user
+from ..core.auth import create_access_token, get_auth_user, login_required
 from ..core.extensions import db
 from ..core.validation import body, text_field
 from . import service
@@ -38,8 +38,9 @@ def me():
 def forgot_password():
     data = body()
     email = text_field(data, "email", "El correo electrónico", 120)
-    res = service.request_password_reset(email, request.host_url)
-    return jsonify(ok=True, message="Si el correo está registrado, recibirás un enlace.", token=res.get("token"))
+    service.request_password_reset(email, request.host_url)
+    # ponytail: never return the token — it goes via email only
+    return jsonify(ok=True, message="Si el correo está registrado, recibirás un enlace.")
 
 
 @bp.post("/api/auth/reset-password")
@@ -62,17 +63,20 @@ def create_user():
 
 
 @bp.get("/api/users/<int:user_id>")
+@login_required
 def get_user(user_id):
     return jsonify(service.user_json(db.get_or_404(User, user_id)))
 
 
 @bp.patch("/api/users/<int:user_id>")
+@login_required
 def update_user(user_id):
     user = service.update_user(db.get_or_404(User, user_id), body())
     return jsonify(service.user_json(user))
 
 
 @bp.delete("/api/users/<int:user_id>")
+@login_required
 def delete_user(user_id):
     restaurants_deleted = service.delete_user(db.get_or_404(User, user_id))
     return jsonify(deleted=True, restaurants_deleted=restaurants_deleted)
