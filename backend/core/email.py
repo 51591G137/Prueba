@@ -23,10 +23,14 @@ def send_email(to_email, subject, body_text):
     msg["To"] = to_email
     msg.set_content(body_text)
 
-    with smtplib.SMTP(host, port) as server:
-        if os.environ.get("SMTP_STARTTLS", "1") != "0":
-            server.starttls()
-        if user and password:
-            server.login(user, password)
-        server.send_message(msg)
-    return True
+    try:
+        with smtplib.SMTP(host, port) as server:
+            if os.environ.get("SMTP_STARTTLS", "1") != "0":
+                server.starttls()
+            if user and password:
+                server.login(user, password)
+            server.send_message(msg)
+        return True
+    except Exception as e:
+        print(f"[EMAIL ERROR] No se pudo enviar a {to_email}: {e}")
+        return False
