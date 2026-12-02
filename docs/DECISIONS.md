@@ -4,6 +4,21 @@ Reverse-chronological log of key architecture and product decisions. Keep entrie
 
 ---
 
+## ADR-007: Email as Unique Login Identifier (username as Display Name)
+
+- **Date:** 2026-12-02
+- **Status:** Accepted
+- **Context:** Currently `authenticate_user` logs in by `username` (uniqueness enforced in Python, not DB) while `email` is nullable and unique. Staff shouldn't have to invent or remember unique usernames (two people named "Carlos" shouldn't collide), and `email` is already required for password reset.
+- **Options:**
+  1. Keep `username` as the unique login ID.
+  2. Make `email` (normalized lowercase, `NOT NULL`, `UNIQUE`) the sole login identifier and demote `username` to a non-unique display name (used only for UI greetings, emails, and order/bill attribution).
+- **Decision:** Use **`email`** as the unique login identifier; **`username`** is a non-unique display name (never asked at login). Keep the existing `username` column name to avoid unnecessary schema/code churn.
+- **Consequences:**
+  - `+` Cleaner login UX, no display-name collisions, and every account can use password recovery.
+  - `-` Requires a small migration to enforce `email NOT NULL` (backfilling/cleaning any legacy `NULL` rows) and updating `POST /api/auth/login` + `static/js/restaurant/users.js` from `username` to `email`.
+
+---
+
 ## ADR-006: VeriFactu Mode & Certificate Custody Strategy
 
 - **Date:** 2026-12-02

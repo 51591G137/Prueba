@@ -28,6 +28,9 @@
 - [ ] **P0.7 `[API]` Sync `README.md` with `docs/STATE.md`**
   - *Work:* Update port (`5001`), document auth flows, remove obsolete file-deletion instructions, and point API contract readers to `docs/STATE.md`.
   - *Acceptance:* `README.md` contains zero references to deleted files or disabled auth.
+- [ ] **P0.8 `[DB][BE][FE][API]` Email as unique login identifier (ADR-007)**
+  - *Work:* Enforce `users.email` as `NOT NULL` (lowercase, `UNIQUE`) via migration; drop the uniqueness check on `username` so it acts purely as a display name; update `POST /api/auth/login`, `POST /api/users`, and `static/js/restaurant/users.js` to authenticate with `{email, password}` and never ask for `username` at login.
+  - *Acceptance:* Login works with `{email, password}`; two users can share the same display name (`username`); missing or duplicate emails fail with `400`/`409`.
 
 ---
 

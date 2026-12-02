@@ -32,13 +32,13 @@ Update this table in the same PR as any route or payload change.
 | Domain | Method & Path | Auth | Request / Response Notes |
 |---|---|---|---|
 | **Pages & Health** | `GET /` · `GET /restaurante/` · `GET /cliente/` · `GET /health` | Public | Serves HTML entrypoints and health check |
-| **Auth** | `POST /api/auth/login` | Public | `{username, password}` → user + Bearer `token` + session cookie |
+| **Auth** | `POST /api/auth/login` | Public | `{username, password}` → user + Bearer `token` + session cookie *(P0: switch to `{email, password}` per ADR-007)* |
 | **Auth** | `POST /api/auth/logout` | Public | Clears session cookie |
 | **Auth** | `GET /api/auth/me` | Public | Returns authenticated user or `null`/401 |
 | **Auth** | `POST /api/auth/forgot-password` | Public | `{email}` → sends reset email (or logs link in dev) |
 | **Auth** | `POST /api/auth/reset-password` | Public | `{token, password}` → updates password hash |
 | **Users** | `GET /api/users` | Public *(P0: protect)* | Lists all users (used by staff UI) |
-| **Users** | `POST /api/users` | Public | `{username, email, password?}` *(password optional in UI, fails auto-login)* |
+| **Users** | `POST /api/users` | Public | `{username, email, password?}` *(P0: require `email` & `password`; `username` becomes non-unique display name)* |
 | **Users** | `GET PATCH DELETE /api/users/<id>` | `login_required` | `DELETE` cascades exclusive restaurants |
 | **Restaurants** | `GET /api/restaurants` · `GET /api/restaurants/<id>` | Public | List all / get one restaurant |
 | **Restaurants** | `GET POST /api/users/<id>/restaurants` | `login_required` | List / create restaurant for user |
@@ -72,6 +72,7 @@ Update this table in the same PR as any route or payload change.
 5. **Fiscal history cascade delete (`[DB]`):** `bills.restaurant_id` uses `ON DELETE CASCADE`, which wipes billing history if a restaurant is deleted.
 6. **Passwordless registration bug (`[BE][FE]`):** `users.js` marks password as optional, but `authenticate_user()` rejects `password_hash = NULL`, breaking post-registration auto-login.
 7. **Outdated `README.md` (`[API]`):** Claims no auth exists, references port `5000` instead of `5001`, omits `/api/auth/*`, and instructs deleting files that no longer exist.
+8. **Username-based login (`[DB][BE][FE][API]`):** Login currently authenticates by `username` while `email` is nullable; switching to `email` as unique login ID and `username` as non-unique display name (ADR-007).
 
 ---
 
