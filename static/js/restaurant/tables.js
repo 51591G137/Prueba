@@ -1,4 +1,4 @@
-/* Mesas: lista con su estado (libre/ocupada), alta, edición y borrado. */
+/* Mesas: lista con su estado (libre/ocupada), alta, edición y eliminación (se archivan, no se borran). */
 import { api } from '../core/api.js';
 import { field, fill, h, loading } from '../core/dom.js';
 import { people } from '../core/format.js';
@@ -91,16 +91,16 @@ export async function viewTableEdit({ params, stale }) {
   const occupied = table.status === 'ocupada';
   const remove = guarded(async () => {
     const confirmed = await confirmDialog({
-      title: `¿Borrar ${table.name}?`,
+      title: `¿Eliminar ${table.name}?`,
       message: table.reservations
-        ? `También se borrarán sus reservas (${table.reservations}). Las facturas ya cobradas se conservan. No se puede deshacer.`
-        : 'Las facturas ya cobradas se conservan. No se puede deshacer.',
-      confirmLabel: 'Borrar mesa',
+        ? `Dejará de aparecer y sus reservas futuras (${table.reservations}) se cancelarán. Las comandas y facturas que ya tiene se conservan.`
+        : 'Dejará de aparecer. Las comandas y facturas que ya tiene se conservan.',
+      confirmLabel: 'Eliminar mesa',
       danger: true,
     });
     if (!confirmed) return;
     await api.del(`/api/tables/${tid}`);
-    toast('Mesa borrada');
+    toast('Mesa eliminada');
     leave(back);
   });
 
@@ -111,8 +111,8 @@ export async function viewTableEdit({ params, stale }) {
     h(
       'div',
       { class: 'danger-zone' },
-      occupied && h('p', { class: 'muted' }, 'No se puede borrar mientras esté ocupada: cobra o borra antes sus comandas.'),
-      h('button', { class: 'btn danger', type: 'button', disabled: occupied, onclick: remove }, 'Borrar mesa'),
+      occupied && h('p', { class: 'muted' }, 'No se puede eliminar mientras esté ocupada: cobra o cancela antes sus platos pendientes.'),
+      h('button', { class: 'btn danger', type: 'button', disabled: occupied, onclick: remove }, 'Eliminar mesa'),
     ),
   );
 }

@@ -150,14 +150,24 @@ a.row::after {
   color: var(--accent);
 }
 
+.chip.status-servido,
+.chip.bill-pagada {
+  border-color: var(--accent);
+  background: #e7f2ed;
+  color: var(--accent);
+}
+
 .chip.warn,
-.chip.status-en_preparacion {
+.chip.status-en_preparacion,
+.chip.bill-pendiente {
   border-color: #d9b45a;
   background: #fff6df;
   color: var(--warn);
 }
 
-.chip.status-cancelado {
+.chip.status-cancelado,
+.chip.status-cancelada,
+.chip.bill-anulada {
   border-color: var(--danger);
   color: var(--danger);
 }
@@ -522,6 +532,101 @@ select {
 .action-bar .total {
   font: 700 22px/1.2 var(--serif);
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Platos de una comanda: estado, cobro y acciones ---------- */
+
+.olines {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oline {
+  padding: 8px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.oline:first-child {
+  border-top: 0;
+}
+
+.oline-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.oline-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.oline p {
+  margin: 4px 0 0;
+}
+
+.oline.cancelled .oline-main,
+.oline.done .oline-main {
+  color: var(--muted);
+}
+
+.oline.cancelled .oline-main {
+  text-decoration: line-through;
+}
+
+select.compact {
+  width: auto;
+  min-height: 40px;
+  padding: 6px 10px;
+  font-size: 16px;
+}
+
+.amount.struck {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.pick.unavailable {
+  opacity: 0.6;
+}
+
+.dish .chip {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
+.group-title {
+  margin: 20px 0 4px;
+  font: 600 15px/1.3 var(--sans);
+  color: var(--muted);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.check input {
+  width: 22px;
+  min-height: 22px;
+  flex: none;
+}
+
+details.archived {
+  margin-top: 24px;
+}
+
+details.archived summary {
+  padding: 12px 0;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 /* ---------- Factura (ticket) ---------- */

@@ -1,4 +1,4 @@
-/* Usuarios: elegir uno, crear, editar el nombre y borrar. */
+/* Usuarios: elegir uno, crear, editar el nombre y eliminar la cuenta (se anonimiza; no se borran sus datos). */
 import { api } from '../core/api.js';
 import { field, h, listOf, loading } from '../core/dom.js';
 import { leave, navigate } from '../core/router.js';
@@ -65,16 +65,16 @@ export async function viewUserEdit({ params, stale }) {
   const remove = guarded(async () => {
     const n = restaurants.length;
     const confirmed = await confirmDialog({
-      title: `¿Borrar a ${user.username}?`,
-      message: n
-        ? `Se borrarán también los restaurantes que solo gestiona este usuario (${n} en total), con todas sus mesas, menú, comandas, facturas y reservas. No se puede deshacer.`
-        : 'No se puede deshacer.',
-      confirmLabel: 'Borrar usuario',
+      title: `¿Eliminar la cuenta de ${user.username}?`,
+      message:
+        `Sus comandas, facturas y reservas anteriores se conservan, pero sin su nombre.${n ? ` Dejará de pertenecer a sus restaurantes (${n}).` : ''} ` +
+        'Si es el único propietario de algún restaurante, antes hay que nombrar a otro propietario. No se puede deshacer.',
+      confirmLabel: 'Eliminar cuenta',
       danger: true,
     });
     if (!confirmed) return;
     await api.del(`/api/users/${uid}`);
-    toast('Usuario borrado');
+    toast('Cuenta eliminada');
     leave('#/');
   });
 
@@ -82,6 +82,6 @@ export async function viewUserEdit({ params, stale }) {
     'Editar usuario',
     '#/',
     form,
-    h('div', { class: 'danger-zone' }, h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Borrar usuario')),
+    h('div', { class: 'danger-zone' }, h('button', { class: 'btn danger', type: 'button', onclick: remove }, 'Eliminar cuenta')),
   );
 }

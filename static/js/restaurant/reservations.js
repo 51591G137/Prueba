@@ -1,12 +1,26 @@
 /* Reservas del restaurante: las de un día (y, si se elige, de una hora), como un libro de reservas. */
 import { api } from '../core/api.js';
 import { empty, fill, h } from '../core/dom.js';
-import { toast } from '../core/ui.js';
+import { confirmDialog, guarded, toast } from '../core/ui.js';
 import { whenPanel } from '../components/when-panel.js';
 
 export async function reservationsTab({ rid, box, stale }) {
   const list = h('ul', { class: 'list' });
   let latest = 0;
+
+  const cancel = (reservation) =>
+    guarded(async () => {
+      const confirmed = await confirmDialog({
+        title: '¿Cancelar la reserva?',
+        message: `Se cancelará la reserva de ${reservation.customer} (${reservation.table}, ${reservation.time}). Queda anotada como cancelada y la mesa vuelve a estar libre a esa hora.`,
+        confirmLabel: 'Cancelar reserva',
+        danger: true,
+      });
+      if (!confirmed) return;
+      await api.post(`/api/reservations/${reservation.id}/cancel`);
+      toast('Reserva cancelada');
+      await refresh();
+    });
 
   async function refresh() {
     if (!when.date.value) {
@@ -28,6 +42,7 @@ export async function reservationsTab({ rid, box, stale }) {
           { class: 'ledger-row' },
           h('div', { class: 'time' }, r.time),
           h('div', { class: 'what' }, h('strong', null, r.table), h('div', { class: 'muted' }, `Cliente: ${r.customer}`)),
+          h('button', { class: 'btn small danger-outline', type: 'button', onclick: cancel(r), 'aria-label': `Cancelar la reserva de ${r.customer}` }, 'Cancelar'),
         ),
       when.time.value ? 'No hay reservas a esa hora.' : 'No hay reservas ese día.',
     );

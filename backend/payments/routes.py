@@ -1,22 +1,27 @@
 from flask import Blueprint, jsonify
 
-from ..core.extensions import db
+from ..core.queries import get_active
 from ..core.validation import body
 from ..restaurants.models import Restaurant
 from . import service
-from .models import PaymentMethod
 
 bp = Blueprint("payments", __name__)
 
 
 @bp.get("/api/restaurants/<int:restaurant_id>/payment-methods")
 def list_methods(restaurant_id):
-    db.get_or_404(Restaurant, restaurant_id)
-    rows = PaymentMethod.query.filter_by(restaurant_id=restaurant_id).order_by(PaymentMethod.id)
-    return jsonify([service.method_json(method) for method in rows])
+    get_active(Restaurant, restaurant_id)
+    return jsonify([service.method_json(method) for method in service.list_methods(restaurant_id)])
 
 
 @bp.post("/api/restaurants/<int:restaurant_id>/payment-methods")
 def create_method(restaurant_id):
-    restaurant = db.get_or_404(Restaurant, restaurant_id)
+    restaurant = get_active(Restaurant, restaurant_id)
     return jsonify(service.method_json(service.create_method(restaurant, body()))), 201
+
+
+@bp.delete("/api/payment-methods/<int:method_id>")
+def delete_method(method_id):
+    """Quitar el método de pago: se archiva."""
+    service.archive_method(service.get_method(method_id))
+    return jsonify(deleted=True)

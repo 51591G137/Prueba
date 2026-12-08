@@ -26,7 +26,7 @@ export async function bookingsTab({ cid, box, stale }) {
   const cancel = (reservation) =>
     guarded(async () => {
       if (!(await cancelDialog(reservation))) return;
-      await api.del(`/api/reservations/${reservation.id}`);
+      await api.post(`/api/reservations/${reservation.id}/cancel`);
       toast('Reserva cancelada');
       await refresh();
     });
@@ -60,6 +60,21 @@ export async function viewReservationEdit({ params, stale }) {
   setScreen('Cambiar reserva', back, loading());
   const reservation = await api.get(`/api/reservations/${resid}`);
   if (stale()) return;
+
+  // Una reserva cancelada (por ti o por el restaurante) ya no se puede cambiar
+  if (reservation.status === 'cancelada') {
+    setScreen(
+      'Cambiar reserva',
+      back,
+      h(
+        'div',
+        { class: 'notice' },
+        h('p', null, 'Esta reserva está cancelada. Si quieres venir, haz una reserva nueva desde la pestaña Restaurantes.'),
+        h('a', { class: 'btn', href: back }, 'Ver mis reservas'),
+      ),
+    );
+    return;
+  }
 
   const tableSelect = h('select', { name: 'table_id' });
   const submit = h('button', { class: 'btn', type: 'submit' }, 'Guardar cambios');
@@ -114,7 +129,7 @@ export async function viewReservationEdit({ params, stale }) {
 
   const cancel = guarded(async () => {
     if (!(await cancelDialog(reservation))) return;
-    await api.del(`/api/reservations/${resid}`);
+    await api.post(`/api/reservations/${resid}/cancel`);
     toast('Reserva cancelada');
     leave(back);
   });

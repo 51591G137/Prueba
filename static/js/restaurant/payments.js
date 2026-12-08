@@ -4,6 +4,7 @@ import { field, fill, h, loading } from '../core/dom.js';
 import { euro, formatDateTime } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { confirmDialog, guarded, onSubmit, setScreen, toast } from '../core/ui.js';
+import { billChip } from './status.js';
 
 export async function paymentsTab({ uid, rid, box, stale }) {
   const bills = h('ul', { class: 'list' });
@@ -26,10 +27,14 @@ export async function paymentsTab({ uid, rid, box, stale }) {
             h(
               'div',
               { class: 'right' },
-              h('strong', { class: 'amount' }, euro.format(bill.total)),
-              bill.status === 'pendiente'
-                ? h('div', null, h('span', { class: 'chip warn' }, 'Pendiente de cobro'))
-                : h('div', { class: 'muted small' }, `Pagada con ${bill.payment_method || '¿?'}`),
+              h('strong', { class: bill.status === 'anulada' ? 'amount struck' : 'amount' }, euro.format(bill.total)),
+              h(
+                'div',
+                null,
+                bill.status === 'pagada'
+                  ? h('span', { class: 'muted small' }, `Pagada con ${bill.payment_method || '¿?'}`)
+                  : billChip(bill.status),
+              ),
             ),
           ),
         ),
@@ -37,13 +42,37 @@ export async function paymentsTab({ uid, rid, box, stale }) {
     );
   }
 
+  const removeMethod = (method) =>
+    guarded(async () => {
+      const confirmed = await confirmDialog({
+        title: `¿Quitar «${method.name}»?`,
+        message: 'Dejará de ofrecerse para cobrar. Las facturas ya cobradas con este método no cambian.',
+        confirmLabel: 'Quitar',
+        danger: true,
+      });
+      if (!confirmed) return;
+      await api.del(`/api/payment-methods/${method.id}`);
+      toast('Método de pago quitado');
+      await refreshMethods();
+    });
+
   async function refreshMethods() {
     const rows = await api.get(`/api/restaurants/${rid}/payment-methods`);
     if (stale()) return;
     fill(
       methods,
       rows,
-      (method) => h('li', null, h('div', { class: 'row' }, h('strong', null, method.name))),
+      (method) =>
+        h(
+          'li',
+          null,
+          h(
+            'div',
+            { class: 'row' },
+            h('strong', { class: 'grow' }, method.name),
+            h('button', { class: 'btn small danger-outline', type: 'button', onclick: removeMethod(method), 'aria-label': `Quitar ${method.name}` }, 'Quitar'),
+          ),
+        ),
       'No hay métodos de pago. Añade al menos uno (efectivo, tarjeta, bizum…) para poder cobrar.',
     );
   }
@@ -86,7 +115,7 @@ export async function viewBill({ params, stale }) {
   const ticket = h(
     'div',
     { class: 'ticket' },
-    h('p', { class: 'muted small' }, `${bill.table}, ${formatDateTime(bill.open_datetime)}`),
+    h('p', { class: 'muted small' }, `${bill.table}, ${formatDateTime(bill.open_datetime)} `, billChip(bill.status)),
     h(
       'ul',
       { class: 'carta' },
@@ -107,12 +136,21 @@ export async function viewBill({ params, stale }) {
     h('div', { class: 'ticket-total' }, h('span', null, 'Total'), h('span', null, euro.format(bill.total))),
   );
 
-  if (!pending) {
+  if (bill.status === 'pagada') {
     setScreen(
       'Factura',
       back,
       ticket,
       h('div', { class: 'notice info' }, h('p', null, `Pagada con ${bill.payment_method || '¿?'} el ${formatDateTime(bill.close_datetime)}.`)),
+    );
+    return;
+  }
+  if (bill.status === 'anulada') {
+    setScreen(
+      'Factura',
+      back,
+      ticket,
+      h('div', { class: 'notice' }, h('p', null, `Anulada el ${formatDateTime(bill.voided_at)}. Sus platos volvieron a quedar sin facturar. La factura se conserva como registro.`)),
     );
     return;
   }
@@ -124,8 +162,8 @@ export async function viewBill({ params, stale }) {
           class: 'panel',
           onsubmit: onSubmit(async (data) => {
             await api.post(`/api/bills/${bid}/pay`, data);
-            toast('Factura cobrada. La mesa vuelve a estar libre.');
-            navigate(`#/u/${uid}/r/${rid}/mesas`, { replace: true });
+            toast('Factura cobrada');
+            navigate(tableHash, { replace: true });
           }),
         },
         h('h2', null, 'Cobrar con'),
@@ -148,12 +186,12 @@ export async function viewBill({ params, stale }) {
   const voidBill = guarded(async () => {
     const confirmed = await confirmDialog({
       title: '¿Anular la factura?',
-      message: `Se anulará la factura de ${euro.format(bill.total)}. Las comandas volverán a estar abiertas y se podrán modificar.`,
+      message: `Se anulará la factura de ${euro.format(bill.total)}. Sus platos volverán a quedar sin facturar y se podrán facturar de nuevo. La factura anulada se conserva como registro.`,
       confirmLabel: 'Anular factura',
       danger: true,
     });
     if (!confirmed) return;
-    await api.del(`/api/bills/${bid}`);
+    await api.post(`/api/bills/${bid}/void`, { user_id: uid });
     toast('Factura anulada');
     navigate(tableHash, { replace: true });
   });

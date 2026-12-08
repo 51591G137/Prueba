@@ -1,32 +1,43 @@
 """Reglas de negocio de las mesas.
 
-Una mesa está ocupada mientras tenga comandas abiertas (sin cobrar y no canceladas). Al cobrar la
-factura esas comandas pasan a pagadas y la mesa vuelve a estar libre. El estado no se guarda en
-la tabla: se calcula, así nunca puede quedar desincronizado.
-"""
-from ..billing.service import pending_bill
+Una mesa está ocupada mientras tenga platos sin cobrar (no cancelados). Cuando todo lo pedido está cobrado vuelve a
+estar libre. El estado no se guarda en la tabla: se calcula, así nunca queda desincronizado."""
+from ..billing.service import open_lines, pending_bills
 from ..core.errors import ApiError
 from ..core.extensions import db
+from ..core.queries import active, get_active
+from ..core.utils import utcnow
 from ..core.validation import int_field, text_field
-from ..orders.models import Order, open_order_conditions
-from ..reservations.models import Reservation
+from ..orders.models import Order, OrderItem
+from ..reservations.service import cancel_future_for_table, count_future_for_table
+from ..restaurants.models import Restaurant
 from .models import RestaurantTable
+
+
+def get_table(table_id):
+    """Una mesa no archivada de un restaurante no archivado."""
+    table = get_active(RestaurantTable, table_id)
+    get_active(Restaurant, table.restaurant_id)
+    return table
+
+
+def list_tables(restaurant_id):
+    return active(RestaurantTable, RestaurantTable.restaurant_id == restaurant_id).order_by(RestaurantTable.id).all()
 
 
 def occupied_table_ids(restaurant_id):
     rows = (
-        db.session.query(Order.table_id)
-        .filter(Order.restaurant_id == restaurant_id, Order.table_id.isnot(None), *open_order_conditions())
+        open_lines()
+        .join(Order, Order.id == OrderItem.order_id)
+        .filter(Order.restaurant_id == restaurant_id, Order.table_id.isnot(None))
+        .with_entities(Order.table_id)
         .distinct()
     )
     return {row[0] for row in rows}
 
 
 def is_occupied(table_id):
-    return (
-        db.session.query(Order.id).filter(Order.table_id == table_id, *open_order_conditions()).first()
-        is not None
-    )
+    return open_lines().join(Order, Order.id == OrderItem.order_id).filter(Order.table_id == table_id).first() is not None
 
 
 def table_json(table, occupied):
@@ -40,11 +51,10 @@ def table_json(table, occupied):
 
 
 def table_detail_json(table):
-    """Una mesa con su factura pendiente (si la hay) y el número de reservas que tiene."""
+    """Una mesa con sus facturas pendientes de cobro y el número de reservas futuras que tiene."""
     data = table_json(table, is_occupied(table.id))
-    bill = pending_bill(table.id)
-    data["pending_bill"] = {"id": bill.id, "total": float(bill.total)} if bill else None
-    data["reservations"] = Reservation.query.filter_by(table_id=table.id).count()
+    data["pending_bills"] = [{"id": bill.id, "total": float(bill.total)} for bill in pending_bills(table.id)]
+    data["reservations"] = count_future_for_table(table)
     return data
 
 
@@ -68,14 +78,13 @@ def update_table(table, data):
     return table
 
 
-def delete_table(table):
-    """Una mesa ocupada no se puede borrar. Sus reservas se borran con ella; las comandas y
-    facturas ya cobradas se conservan como historial."""
+def archive_table(table):
+    """Eliminar una mesa: se archiva. No se puede si está ocupada. Sus reservas futuras se cancelan; las comandas y
+    facturas antiguas se conservan (las facturas guardan el nombre de la mesa)."""
     if is_occupied(table.id):
         raise ApiError(
-            "La mesa está ocupada: tiene comandas sin cobrar. Cóbralas o bórralas antes de borrar la mesa.", 409
+            "La mesa está ocupada: tiene platos sin cobrar. Cóbralos o cancélalos antes de eliminar la mesa.", 409
         )
-    # Comandas canceladas sin cobrar: no tienen sentido sin su mesa
-    Order.query.filter(Order.table_id == table.id, Order.is_paid.is_(False)).delete(synchronize_session=False)
-    db.session.delete(table)
+    cancel_future_for_table(table)
+    table.deleted_at = utcnow()
     db.session.commit()

@@ -1,7 +1,8 @@
 """Objetos compartidos por todos los módulos: base de datos y migraciones."""
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
-from sqlalchemy import MetaData, event
+from sqlalchemy import MetaData, event, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 
 # Nombres de restricciones predecibles: hacen que las migraciones sean estables
@@ -33,3 +34,15 @@ def skip_foreign_tables(obj, name, type_, reflected, compare_to):
     (por ejemplo, las de otra app que comparta la misma base), así nunca propone borrarlas.
     Si algún día quitas un modelo y quieres borrar su tabla, escribe el `op.drop_table(...)` a mano."""
     return not (type_ == "table" and reflected and compare_to is None)
+
+
+def partial_unique(name, *columns, where):
+    """Índice único que solo vale entre las filas que cumplen 'where' (por ejemplo, las no archivadas).
+    Así se puede volver a crear algo con el mismo nombre que uno archivado, pero no duplicar uno activo.
+    DBML no sabe dibujarlo: está indicado en las notas de docs/schema.dbml."""
+    clause = text(where)
+    return db.Index(name, *columns, unique=True, postgresql_where=clause, sqlite_where=clause)
+
+
+# JSON portátil: jsonb en PostgreSQL y JSON en SQLite (que usamos en local)
+JSON_PORTABLE = db.JSON().with_variant(JSONB(), "postgresql")

@@ -1,7 +1,22 @@
-/* Restaurantes de un usuario: ver los suyos y crear uno nuevo. */
+/* Restaurantes de un usuario: ver los suyos y crear uno nuevo (quien lo crea queda como propietario). */
 import { api } from '../core/api.js';
 import { field, fill, h, loading } from '../core/dom.js';
 import { onSubmit, setScreen, toast } from '../core/ui.js';
+
+const TIMEZONES = [
+  'Europe/Madrid',
+  'Atlantic/Canary',
+  'Europe/Lisbon',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Rome',
+  'Europe/Berlin',
+  'America/Mexico_City',
+  'America/Bogota',
+  'America/Santiago',
+  'America/Argentina/Buenos_Aires',
+  'America/New_York',
+];
 
 export async function viewRestaurants({ params, stale }) {
   const { uid } = params;
@@ -45,6 +60,12 @@ export async function viewRestaurants({ params, stale }) {
     h('h2', null, 'Nuevo restaurante'),
     field('Nombre', h('input', { name: 'name', type: 'text', required: true, maxlength: 120, autocomplete: 'off' })),
     field('Dirección (opcional)', h('input', { name: 'address', type: 'text', maxlength: 200, autocomplete: 'off' })),
+    field(
+      'Zona horaria',
+      h('input', { name: 'timezone', type: 'text', value: 'Europe/Madrid', maxlength: 64, list: 'timezone-suggestions', autocomplete: 'off' }),
+    ),
+    h('datalist', { id: 'timezone-suggestions' }, TIMEZONES.map((value) => h('option', { value }))),
+    h('p', { class: 'muted small' }, 'Sirve para saber qué reservas ya han pasado. Si no estás seguro, deja Europe/Madrid (Canarias: Atlantic/Canary).'),
     h('button', { class: 'btn', type: 'submit' }, 'Crear restaurante'),
   );
 

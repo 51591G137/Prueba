@@ -67,3 +67,26 @@ def parse_time(value):
         return datetime.strptime(str(value or ""), "%H:%M").time()
     except ValueError:
         raise ApiError("La hora no es válida. Usa el formato HH:MM.")
+
+
+def bool_field(data, key, label):
+    value = data.get(key)
+    if isinstance(value, bool):
+        return value
+    text_value = str(value).strip().lower()
+    if text_value in ("true", "1", "si", "sí"):
+        return True
+    if text_value in ("false", "0", "no"):
+        return False
+    raise ApiError(f"{label} debe ser verdadero o falso.")
+
+
+def email_field(data, key="email"):
+    """Email en minúsculas, o None si no viene."""
+    value = data.get(key)
+    value = value.strip().lower() if isinstance(value, str) else ""
+    if not value:
+        return None
+    if len(value) > 254 or "@" not in value or " " in value:
+        raise ApiError("El email no es válido.")
+    return value

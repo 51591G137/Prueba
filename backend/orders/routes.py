@@ -1,39 +1,45 @@
 from flask import Blueprint, jsonify
 
-from ..core.extensions import db
 from ..core.validation import body
-from ..tables.models import RestaurantTable
+from ..tables.service import get_table
 from . import service
-from .models import Order
 
 bp = Blueprint("orders", __name__)
 
 
 @bp.get("/api/tables/<int:table_id>/orders")
 def list_orders(table_id):
-    """Comandas de la mesa que aún no se han cobrado."""
-    db.get_or_404(RestaurantTable, table_id)
-    return jsonify([service.order_json(order) for order in service.table_orders(table_id)])
+    """Comandas de la mesa con algún plato sin cobrar."""
+    get_table(table_id)
+    return jsonify(service.open_orders(table_id))
 
 
 @bp.post("/api/tables/<int:table_id>/orders")
 def create_order(table_id):
-    table = db.get_or_404(RestaurantTable, table_id)
+    table = get_table(table_id)
     return jsonify(service.order_json(service.create_order(table, body()))), 201
 
 
 @bp.get("/api/orders/<int:order_id>")
 def get_order(order_id):
-    return jsonify(service.order_json(db.get_or_404(Order, order_id)))
+    return jsonify(service.order_json(service.get_order(order_id)))
 
 
 @bp.patch("/api/orders/<int:order_id>")
 def update_order(order_id):
-    order = service.update_order(db.get_or_404(Order, order_id), body())
+    order = service.update_order(service.get_order(order_id), body())
     return jsonify(service.order_json(order))
 
 
-@bp.delete("/api/orders/<int:order_id>")
-def delete_order(order_id):
-    service.delete_order(db.get_or_404(Order, order_id))
-    return jsonify(deleted=True)
+@bp.post("/api/orders/<int:order_id>/cancel")
+def cancel_order(order_id):
+    """Cancelar la comanda: se cancelan todos sus platos (no se borra)."""
+    order = service.cancel_order(service.get_order(order_id))
+    return jsonify(service.order_json(order))
+
+
+@bp.patch("/api/order-items/<int:line_id>")
+def update_line(line_id):
+    """Cambio rápido de un plato: estado, notas o bajar la cantidad."""
+    order = service.update_line(service.get_line(line_id), body())
+    return jsonify(service.order_json(order))

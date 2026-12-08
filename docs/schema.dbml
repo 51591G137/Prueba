@@ -1,45 +1,282 @@
-// Esquema real de la base de datos (versión 2): lo que hay en backend/*/models.py.
-// Se mantiene a mano. Si cambias un modelo, actualiza este archivo: tests/test_schema_doc.py avisa si no coinciden.
-// Para verlo dibujado, pega este texto en https://dbdiagram.io
+// ============================================================================
+// ESQUEMA v3 (el real). tests/test_schema_doc.py lo compara con los modelos: tablas, columnas, tipos, obligatoriedad,
+// valores por defecto, claves únicas (también las parciales) y qué pasa al borrar cada relación.
+// Lo crea la migración migrations/versions/0002_esquema_v3.py, que además inserta los datos semilla del final.
+// Todavía sin API ni pantallas (llegan en pasos posteriores): invitations, facilities, categories e item_categories.
 //
-// Diferencias con el esquema que diseñaste (ver README, apartado "Del esquema DBML a la base de datos"):
-//   - ORDERS es la comanda y ORDERS_ITEM sus líneas; la cantidad y el precio viven en la línea.
-//   - Las comandas y las facturas guardan copia del nombre y del precio, para que sigan siendo
-//     legibles aunque se edite o se borre un plato o una mesa.
-//   - Faltan (a propósito, para más adelante): FACILITIES, login/permisos de users, datos extra de
-//     restaurants/items y el cliente en comandas y facturas.
+// Marcas en las notas:
+//   [TUYO]       regla o idea que viene de tus indicaciones
+//   [DECIDIDO]   decisión que has cerrado
+//   [CAMBIO]     ajuste mío (la nota explica por qué)
+//
+// FASE DE PRUEBAS [DECIDIDO]: no se migran datos. La migración 0002 borró las tablas de la v2 y creó este esquema
+// desde cero (los datos de entonces eran de prueba). Cuando haya datos reales, los cambios serán migraciones normales.
+//
+// Tipos: timestamptz (fechas en UTC) y "double precision". PostgreSQL no tiene datetime ni double.
+// Las claves foráneas que se consultan a menudo (restaurant_id, table_id...) llevan índice; no se dibujan aquí.
+//
+// POLÍTICA DE BORRADO [DECIDIDO]: en el uso normal no se borra ninguna fila.
+//   Catálogo y estructura (restaurants, facilities, tables, categories, items, payment_methods, roles):
+//       columna deleted_at. Archivado = no sale en ninguna pantalla ni se puede usar en cosas nuevas,
+//       pero el historial que lo usó lo sigue viendo.
+//   Personas (users, customers): deleted_at y los datos personales se anonimizan.
+//   Comandas, facturas y reservas: no se borran, se cancelan o se anulan: tienen estado y fecha.
+//   Pertenencia a un restaurante (users_restaurants_roles): ended_at.
+//   Enlaces puros (item_categories, privilege_role): se borran de verdad, no guardan historia.
+// Consecuencia para las consultas: toda consulta de catálogo excluye deleted_at no nulo, y los pares únicos
+// (nombre dentro de un restaurante, mesa+fecha+hora...) valen solo entre filas activas. Eso son índices únicos
+// parciales (comprobado en SQLite y PostgreSQL); DBML no sabe dibujarlos y se indican en las notas. Con un
+// único normal no se podría volver a crear algo con el mismo nombre que uno archivado.
+//
+// VOLVER A DAR DE ALTA [DECIDIDO]: lo archivado o anonimizado no se "resucita". Volver a crear algo (el plato
+// "oreja de cerdo" que se retiró y se vuelve a ofrecer; una persona que borró su cuenta y se vuelve a registrar)
+// es una fila NUEVA con un ID NUEVO, y el ID es lo que distingue a la antigua de la nueva: la antigua conserva su
+// historial y la nueva empieza de cero. Para el catálogo hay además otra opción, restaurar la archivada (mismo ID,
+// vuelve con su historial y sus categorías) mientras no haya otra activa con el mismo nombre. Los ID no se reutilizan
+// (secuencias de PostgreSQL), así que un ID antiguo nunca apunta a otra cosa.
+// Para que esto funcione, TODA restricción única de una tabla con archivado o estado es parcial (solo filas activas)
+// o se anula al archivar (el email de una cuenta anonimizada pasa a nulo). Revisadas todas las del esquema.
+//
+// CLAVES FORÁNEAS: como no se borra, la regla por defecto es no action: si alguien lanzara un DELETE por error,
+// falla en vez de llevarse el historial por delante. set null solo en datos de historial opcionales ("quién lo
+// hizo", "en qué mesa"). cascade solo en los enlaces puros.
+// ============================================================================
+
+
+// ----------------------------------------------------------------------------
+// PERSONAS, INVITACIONES, ROLES Y PERMISOS
+// ----------------------------------------------------------------------------
 
 Table users {
   id integer [pk, increment]
-  username varchar(80) [not null]
-}
+  username varchar(80) [not null, note: 'Nombre para mostrar. No es único.']
+  email varchar(254) [unique, note: 'Identificador de acceso. Nulo hasta que haya login (varias filas con email nulo son válidas) y nulo también al anonimizar la cuenta. Guardarlo siempre en minúsculas para que ana@x.com y Ana@x.com no sean dos cuentas.']
+  hashed_password varchar(255) [note: 'Nulo hasta que haya login. La API no lo devuelve nunca.']
+  is_active boolean [not null, default: true, note: 'false = cuenta deshabilitada: nadie entra con ella.']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Cuenta eliminada. Se anonimiza: username pasa a "Usuario eliminado" y email y hashed_password a nulo. La fila se conserva para que las comandas y facturas antiguas sigan teniendo autor, y el email queda libre para volver a registrarse.']
 
-Table users_restaurants {
-  id integer [pk, increment]
-  user_id integer [not null]
-  restaurant_id integer [not null]
-
-  indexes {
-    (user_id, restaurant_id) [unique]
-  }
+  Note: '''
+    [DECIDIDO] Cualquier persona se registra por sí misma y puede crear restaurantes: quien crea uno queda como su propietario.
+    [CAMBIO] Crear restaurantes NO es un privilegio del rol propietario: sería circular, porque antes de crear el primero no existe ningún restaurante donde tener un rol. Lo puede hacer cualquier cuenta. Si algún día hay que limitarlo (planes de pago, máximo de restaurantes por cuenta), será un límite de la cuenta, no del rol.
+    [DECIDIDO] Nadie crea cuentas de otras personas: un propietario invita (ver invitations) y la persona se registra. Por eso desaparecen can_create_restaurants y created_by_user_id. Quién dio qué rol queda en users_restaurants_roles.assigned_by_user_id.
+    [TUYO] Una misma cuenta sirve para las dos apps: según desde cuál entre, la persona trabaja (a través de users_restaurants_roles) o consume (a través de customers). Si más adelante añades el acceso con Google, la identidad sigue siendo esta cuenta: se añade una tabla user_identities (user_id, proveedor, identificador en el proveedor) y el email deja de ser la única credencial.
+    [DECIDIDO] Volver a registrarse tras eliminar la cuenta crea una cuenta NUEVA con ID nuevo; la antigua sigue como "Usuario eliminado" con su historial. El email se puede reutilizar porque al anonimizar pasa a nulo.
+    No se puede eliminar una cuenta que sea el último propietario activo de un restaurante: antes hay que nombrar a otro propietario o eliminar el restaurante.
+    Mientras no haya login, crear un usuario en la app es solo registrarse (un nombre).
+  '''
 }
 
 Table customers {
   id integer [pk, increment]
+  user_id integer [note: 'Cuenta con la que esta persona entra a la app de clientes. Nulo = cliente sin cuenta, como ahora (solo un nombre).']
   name varchar(80) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Mismo tratamiento que users: se anonimiza el nombre y se conserva la fila para que reservas, comandas y facturas antiguas sigan siendo coherentes. Volver a darse de alta es un perfil nuevo con ID nuevo.']
+
+  indexes {
+    user_id [unique, note: '[CAMBIO] Parcial: solo entre perfiles no eliminados. Con un único normal, quien eliminara su perfil de cliente no podría crear otro con la misma cuenta.']
+  }
+
+  Note: '''
+    [DECIDIDO] Cuentas separadas ahora: users para quien trabaja y customers para quien consume.
+    [TUYO] Para que en el futuro una misma cuenta sirva para las dos apps, user_id enlaza el perfil de cliente con la cuenta. La identidad es una (users); el perfil de cliente es opcional y se crea la primera vez que esa cuenta entra en la app de clientes. Reservas, comandas y facturas siguen apuntando a customers.id: no hay que tocarlas cuando se unan.
+    Una sola columna nula hoy evita mañana una migración para unir cuentas duplicadas.
+  '''
 }
+
+Table roles {
+  id integer [pk, increment]
+  restaurant_id integer [note: 'Nulo = rol de sistema, igual en todos los restaurantes. Con valor = rol propio de ese restaurante. [DECIDIDO] De momento solo existen los roles predefinidos; en el futuro cada propietario podrá crear los suyos y asignarlos. La columna está ya para que ese día no haya que tocar nada más.']
+  code varchar(30) [unique, note: 'Identificador estable de los roles de sistema: owner, manager, waiter, cook. El código nunca debe comparar por nombre (se puede traducir o renombrar). Nulo en los roles propios.']
+  name varchar(60) [not null, note: 'Texto para mostrar: Propietario, Encargado, Camarero, Cocinero...']
+  description varchar(200)
+  all_privileges boolean [not null, default: false, note: 'Verdadero en Propietario: tiene todos los privilegios, también los que se creen en el futuro, sin añadir filas en privilege_role cada vez que aparezca uno.']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Solo se archivan roles propios. Los de sistema no se pueden archivar.']
+
+  indexes {
+    (restaurant_id, name) [unique, note: 'Parcial: solo entre roles no archivados.']
+  }
+
+  Note: '''
+    [TUYO] Roles de ejemplo, pero no solo estos: propietario, encargado, camarero, cocinero...
+    [TUYO] Los propietarios tienen todos los permisos: crean y otorgan roles, incluido el de propietario.
+    [TUYO] Los encargados pueden otorgar roles a otros usuarios, salvo el de propietario.
+    [DECIDIDO] Cualquier propietario puede dar el rol de propietario a cualquier persona de su restaurante, la haya traído él o no. En un restaurante con dos propietarios, A y B, B puede nombrar propietario a quien invitó A.
+    [CAMBIO] Esas reglas no se escriben por nombre de rol: salen de una sola, "solo puedes otorgar (o quitar) un rol si tienes todos los privilegios que ese rol contiene". El propietario los tiene todos; el encargado no tiene los del propietario. Así nadie da más poder del que tiene y vale igual para los roles que cree cada propietario.
+  '''
+}
+
+Table privileges {
+  id integer [pk, increment]
+  code varchar(50) [unique, not null, note: 'Lo que comprueba el programa, p. ej. orders.create. No se renombra nunca.']
+  name varchar(80) [not null, note: 'Texto para mostrar, p. ej. Crear comandas.']
+  description varchar(200)
+  category varchar(30) [note: 'Pedidos, Menú, Mesas, Facturación, Equipo...']
+
+  Note: '''
+    Catálogo cerrado: cada privilegio es algo que el código comprueba, así que se crea con una migración, no desde la app. Los propietarios pueden crear roles con los privilegios que elijan, pero no privilegios nuevos.
+    Los privilegios de cada rol de sistema están en el bloque DATOS SEMILLA del final.
+  '''
+}
+
+Table privilege_role {
+  id integer [pk, increment]
+  privilege_id integer [not null]
+  role_id integer [not null]
+
+  indexes {
+    (privilege_id, role_id) [unique]
+  }
+
+  Note: 'Enlace puro: se borra de verdad al quitar un privilegio de un rol.'
+}
+
+Table users_restaurants_roles {
+  id integer [pk, increment]
+  user_id integer [not null]
+  restaurant_id integer [not null]
+  role_id integer [not null, note: 'Rol de la persona en ESTE restaurante. Debe ser un rol de sistema o un rol propio de este mismo restaurante (lo comprueba el servicio: la base de datos no lo impide).']
+  assigned_by_user_id integer [note: 'Quién otorgó el rol (auditoría). Nulo si esa cuenta se elimina del todo.']
+  assigned_at timestamptz [not null, default: `now()`]
+  ended_at timestamptz [note: 'Nulo = sigue en el restaurante. Con fecha = ya no trabaja aquí. Sus comandas y facturas antiguas se conservan.']
+
+  indexes {
+    (user_id, restaurant_id) [unique, note: 'Parcial: solo mientras ended_at esté vacío. Quien se va y vuelve tiene una fila nueva.']
+  }
+
+  Note: '''
+    Reemplaza a users_restaurants. Una persona puede estar en varios restaurantes y, en cada uno, con un rol distinto (propietario en uno, camarera en otro).
+    [DECIDIDO] Un rol por persona y restaurante: lo más simple, y compatible con lo que viene. Las combinaciones se resuelven con un rol propio (el propietario lo creará) y las excepciones, con permisos por persona (ver FUTURO). Ejemplo: un camarero de confianza con permiso para anular facturas, sin ser encargado.
+    [TUYO] Por defecto, quien crea un restaurante obtiene aquí el rol Propietario, en la misma operación que crea el restaurante (si falla una cosa, no se hace ninguna).
+    Reglas que comprueba el servicio:
+      1. Cada restaurante tiene siempre al menos un propietario activo: no se puede quitar ni degradar al último.
+      2. Nadie puede cambiar ni quitar un rol que él no podría otorgar, así un encargado no puede tocar a un propietario.
+      3. Estos permisos se evalúan siempre por restaurante, nunca de forma global.
+  '''
+}
+
+Table invitations {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  role_id integer [not null, note: 'Rol con el que entrará. Quien invita solo puede ofrecer roles que podría otorgar.']
+  email varchar(254) [not null, note: 'A quién se invita. Si ya tiene cuenta, la acepta con ella; si no, se registra y luego la acepta.']
+  invited_by_user_id integer
+  token_hash varchar(64) [unique, not null, note: 'Huella del código secreto del enlace de invitación. El código en sí no se guarda.']
+  status varchar(12) [not null, default: 'pendiente', note: 'pendiente, aceptada, rechazada, revocada o caducada.']
+  created_at timestamptz [not null, default: `now()`]
+  expires_at timestamptz [not null]
+  responded_at timestamptz
+  accepted_by_user_id integer [note: 'La cuenta que la aceptó. Aceptar crea la fila de users_restaurants_roles con assigned_by_user_id = invited_by_user_id.']
+
+  indexes {
+    (restaurant_id, email) [unique, note: 'Parcial: solo entre invitaciones pendientes, para no mandar dos a la misma persona.']
+  }
+
+  Note: '''
+    [DECIDIDO] Los propietarios invitan a personas que se registran por sí mismas, con el rol que decida el propietario. Lo hace quien tenga el privilegio team.manage, con la regla de no ofrecer más de lo que se tiene.
+    Sin login esto no se puede completar de punta a punta. Mientras tanto, el propietario podría añadir a una cuenta ya existente directamente, como si la invitación estuviera aceptada. Es solo para desarrollar: cuando haya login, hay que aceptar.
+  '''
+}
+
+
+// ----------------------------------------------------------------------------
+// RESTAURANTE Y SU ESTRUCTURA
+// ----------------------------------------------------------------------------
 
 Table restaurants {
   id integer [pk, increment]
   name varchar(120) [not null]
+  phone varchar(30)
   address varchar(200)
+  longitude "double precision"
+  latitude "double precision"
+  logotipo_url varchar(500)
+  timezone varchar(64) [not null, default: 'Europe/Madrid', note: '[DECIDIDO] Columna propia. Nombre de zona IANA (Europe/Madrid, Atlantic/Canary...); el servicio valida que exista. Las reservas se guardan como hora de pared del restaurante y esta zona dice qué es "hoy" y cuándo cierra el día.']
+  jsonb_data jsonb [note: 'Ajustes sueltos del restaurante. Define de antemano qué claves puede tener (idioma, moneda...) o acabará siendo un cajón de sastre.']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Restaurante eliminado (solo el propietario). Se marca solo esta fila y todo lo de dentro queda oculto porque se entra siempre por el restaurante. Hay que cancelar sus reservas futuras.']
+
+  Note: 'En local la app usa SQLite, que no tiene jsonb; se mapea a un tipo JSON portátil, sin impacto en el diseño.'
+}
+
+Table facilities {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  name varchar(80) [not null]
+  location_type varchar(40)
+  description varchar(200)
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Note: '[DECIDIDO] Quitado max_capacity_facility: es innecesario.'
 }
 
 Table tables {
   id integer [pk, increment]
   restaurant_id integer [not null]
-  name varchar(40) [not null]
+  facility_id integer [note: 'Zona a la que pertenece (terraza, sala...). Opcional.']
+  name varchar(40) [not null, note: 'Lo que ve la gente: Mesa 1, Terraza 3...']
   capacity integer [not null]
+  additional_details_jsonb jsonb
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Mesa eliminada: no sale en ninguna pantalla. Solo se puede eliminar si está libre, y sus reservas futuras se cancelan. Sus facturas y comandas antiguas se conservan.']
+
+  Note: '''
+    [TUYO] El encargado puede añadir, editar y borrar mesas.
+    [CAMBIO] Quitados: table_number (duplica a name), y facility_name y facility_location_type (copias de facilities que se desincronizan; se obtienen uniendo con facilities).
+    Si la mesa está libre u ocupada no se guarda: se calcula (ver bills y orders_item).
+  '''
+}
+
+Table payment_methods {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  name varchar(60) [not null]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  indexes {
+    (restaurant_id, name) [unique, note: 'Parcial: solo entre métodos no archivados.']
+  }
+}
+
+
+// ----------------------------------------------------------------------------
+// MENÚ
+// ----------------------------------------------------------------------------
+
+Table categories {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  name varchar(80) [not null]
+  position integer [not null, default: 0, note: 'Orden de aparición en la carta.']
+  active boolean [not null, default: true, note: 'Disponible ahora. false = "no disponible" (agotado): se puede avisar de ello. Es un interruptor que se cambia a menudo.']
+  visible_menu boolean [not null, default: true, note: 'Se enseña a los clientes en la carta. Es la base de la futura visibilidad por horario.']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Retirada para siempre sin tocar los datos pasados.']
+
+  indexes {
+    (restaurant_id, name) [unique, note: 'Parcial: solo entre categorías no archivadas.']
+  }
+
+  Note: '''
+    [TUYO] El encargado puede añadir, editar y borrar el menú (platos y categorías).
+    [DECIDIDO] active y visible_menu no son lo mismo, y con deleted_at son tres cosas distintas:
+      deleted_at   = retirado para siempre (archivado): no se ofrece, y el historial no cambia.
+      active       = disponible ahora o no (agotado, sin stock hoy).
+      visible_menu = se enseña o no a los clientes en la carta; un plato puede estar activo y no visible (por ejemplo, de uso interno).
+    [TUYO] Futuro: ver o no ver un plato según la hora u otros criterios (desayunos hasta las 11:00, principales desde las 13:00). Visibilidad efectiva = no archivado, active, visible_menu y dentro de su horario. Los horarios irán en una tabla aparte (ver FUTURO), sin tocar estas columnas.
+  '''
 }
 
 Table items {
@@ -47,52 +284,47 @@ Table items {
   restaurant_id integer [not null]
   name varchar(120) [not null]
   description varchar(300)
-  price numeric(10,2) [not null]
-}
-
-Table payment_methods {
-  id integer [pk, increment]
-  restaurant_id integer [not null]
-  name varchar(60) [not null]
+  price decimal(10,2) [not null, note: '[TUYO] El precio puede cambiar cuando se quiera y eso no afecta a nada anterior: cada línea de comanda (orders_item.unit_price) y de factura (bill_items.unit_price) guarda el precio con el que se pidió o se cobró. Cambiarlo solo afecta a lo que se pida después. Lo mismo vale para el nombre (item_name).']
+  necesita_cocina boolean [not null, default: true, note: 'Sin not null ni valor por defecto había tres estados (sí, no, vacío). Sí por defecto; las bebidas se marcan que no. La cocina solo ve las líneas de platos con este valor verdadero.']
+  imagen_url varchar(500)
+  active boolean [not null, default: true, note: '[CAMBIO] Faltaba en tu versión: sirve para avisar de que un plato no está disponible ahora sin quitarlo. Retirarlo para siempre es deleted_at.']
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: 'Retirado para siempre. No se puede archivar mientras esté en platos sin cobrar de comandas abiertas.']
 
   indexes {
-    (restaurant_id, name) [unique]
+    (restaurant_id, name) [unique, note: '[CAMBIO] Parcial: solo entre platos no archivados. Evita dos platos activos con el mismo nombre (por ejemplo, por una doble pulsación) y hace explícito el conflicto al restaurar uno archivado cuando ya hay otro activo igual.']
   }
+
+  Note: '''
+    [TUYO] El encargado puede añadir, editar y borrar platos. Las comandas y facturas guardan copia del nombre y del precio, así que editar o archivar un plato no cambia lo ya hecho.
+    [DECIDIDO] Volver a ofrecer un plato retirado ("oreja de cerdo"): se puede crear otro con ID nuevo, aunque comparta el nombre, o restaurar el archivado (mismo ID, con su historial y sus categorías). Con el índice único parcial ambas opciones funcionan: crear el nuevo es posible porque el archivado no cuenta, y restaurar el archivado solo es posible si no hay otro activo con ese nombre (hay que archivar o renombrar el nuevo). El historial de ventas de cada ID queda separado; para sumarlos, se agrupa por nombre o se restaura en lugar de recrear.
+  '''
 }
 
-Table orders {
+Table item_categories {
   id integer [pk, increment]
-  restaurant_id integer [not null]
-  table_id integer
-  user_id integer
-  bill_id integer
-  created_at timestamptz [not null]
-  requests varchar(300)
-  status varchar(20) [not null, note: 'pedido, en_preparacion, listo_para_servir, servido o cancelado']
-  is_paid boolean [not null]
+  category_id integer [not null]
+  item_id integer [not null]
+  position integer [not null, default: 0, note: 'Orden del plato dentro de esa categoría.']
+  visible_menu boolean [not null, default: true, note: 'Visibilidad del plato en ESA categoría. Permite que el pincho de tortilla se vea en desayunos hasta las 11:00 y siga en aperitivos.']
+
+  indexes {
+    (category_id, item_id) [unique]
+  }
+
+  Note: '''
+    [DECIDIDO] Un plato puede estar en varias categorías (el pincho de tortilla en desayunos y en aperitivos). Por eso es una tabla intermedia y no items.category_id.
+    Enlace puro: se borra de verdad al sacar el plato de la categoría.
+    [CAMBIO] Quitada la columna name de tu versión: duplica el nombre del plato o de la categoría. Si era un nombre alternativo del plato dentro de una categoría, dímelo y se vuelve a poner. Ambas claves son not null y el par es único.
+    El servicio debe comprobar que categoría y plato son del mismo restaurante (la base de datos no lo impide).
+  '''
 }
 
-Table orders_item {
-  id integer [pk, increment]
-  order_id integer [not null]
-  item_id integer
-  user_id integer
-  item_name varchar(120) [not null, note: 'copia del nombre del plato al pedirlo']
-  unit_price numeric(10,2) [not null, note: 'copia del precio al pedirlo']
-  quantity integer [not null]
-}
 
-Table bills {
-  id integer [pk, increment]
-  restaurant_id integer [not null]
-  table_id integer
-  table_name varchar(40) [not null, note: 'copia del nombre de la mesa']
-  user_id integer
-  open_datetime timestamptz [not null, note: 'cuando se emite']
-  close_datetime timestamptz [note: 'cuando se cobra; vacío = pendiente de cobro']
-  total numeric(10,2) [not null]
-  payment_method_id integer
-}
+// ----------------------------------------------------------------------------
+// CLIENTES Y RESERVAS
+// ----------------------------------------------------------------------------
 
 Table reservations {
   id integer [pk, increment]
@@ -100,28 +332,193 @@ Table reservations {
   customer_id integer [not null]
   date date [not null]
   time time [not null]
+  status varchar(12) [not null, default: 'confirmada', note: '[CAMBIO] confirmada o cancelada. Una reserva no se borra: cancelarla es información (también para analizar cuántas se cancelan).']
+  created_at timestamptz [not null, default: `now()`]
+  cancelled_at timestamptz
 
   indexes {
-    (table_id, date, time) [unique]
+    (table_id, date, time) [unique, note: 'Parcial: solo entre reservas confirmadas. Impide reservar dos veces la misma mesa a la misma hora, también cuando dos personas reservan a la vez, y deja volver a reservar una franja cuya reserva se canceló.']
   }
+
+  Note: 'Fecha y hora son las del restaurante (restaurants.timezone). [TUYO] El cliente puede cambiar la fecha, la hora o la mesa de su reserva y cancelarla. Si se elimina la mesa o el restaurante, las reservas futuras se cancelan.'
 }
 
-// Si se borra el padre: [delete: cascade] borra también el hijo; [delete: set null] conserva el hijo sin el vínculo.
-Ref: users_restaurants.user_id > users.id [delete: cascade]
-Ref: users_restaurants.restaurant_id > restaurants.id [delete: cascade]
-Ref: tables.restaurant_id > restaurants.id [delete: cascade]
-Ref: items.restaurant_id > restaurants.id [delete: cascade]
-Ref: payment_methods.restaurant_id > restaurants.id [delete: cascade]
-Ref: orders.restaurant_id > restaurants.id [delete: cascade]
+
+// ----------------------------------------------------------------------------
+// COMANDAS Y FACTURAS
+// ----------------------------------------------------------------------------
+
+Table orders {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  table_id integer
+  user_id integer [note: 'Quién tomó la comanda. Nulo permitido: si esa cuenta se elimina del todo, la comanda se conserva. En tu versión era not null, y con not null no se puede borrar a nadie que haya tomado una comanda.']
+  customer_id integer [note: 'Para cuando el cliente pida desde su móvil.']
+  created_at timestamptz [not null, default: `now()`]
+  requests varchar(300) [note: 'Notas de toda la comanda. Las de un plato concreto van en orders_item.notes.']
+
+  Note: '''
+    [TUYO] Un camarero puede crear comandas.
+    [DECIDIDO] Estado por plato, no por comanda: desaparecen orders.status, orders.is_paid y orders.bill_id. El estado de la comanda se deduce de sus platos y que esté cobrada, de las facturas.
+    [DECIDIDO] El camarero edita las suyas mientras no estén facturadas; cancelar solo encargado y propietario. Una comanda no se borra: cancelarla es cancelar sus platos.
+    Mesa ocupada = tiene algún plato no cancelado con cantidad sin cobrar (sin facturar o en una factura pendiente). Libre cuando no queda ninguno.
+  '''
+}
+
+Table orders_item {
+  id integer [pk, increment]
+  order_id integer [not null]
+  item_id integer
+  user_id integer [note: 'Quién añadió el plato. Nulo permitido, mismo motivo que en orders.']
+  item_name varchar(120) [not null, note: 'Copia del nombre del plato al pedirlo.']
+  unit_price decimal(10,2) [not null, note: 'Copia del precio al pedirlo.']
+  quantity integer [not null]
+  status varchar(20) [not null, default: 'pedido', note: '[DECIDIDO] pedido, en_preparacion, listo_para_servir, servido o cancelado.']
+  status_updated_at timestamptz [not null, default: `now()`, note: 'Cuándo cambió por última vez, para medir tiempos de cocina. Si se necesita el historial completo de cambios, ver order_item_events en FUTURO.']
+  notes varchar(300) [note: '[CAMBIO] Notas de este plato ("sin cebolla"), que es lo que necesita ver la cocina.']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+    [DECIDIDO] Cada plato tiene su estado: una comanda con bebidas y una paella no está lista a la vez. El cocinero y el camarero lo cambian (privilegio orders.set_status); el cocinero solo ve los platos con items.necesita_cocina.
+    [TUYO] Cambio de precio: la línea conserva el precio con el que se pidió. Si el precio del plato cambió desde entonces, subir la cantidad crea una línea NUEVA con el precio actual (así las unidades añadidas no se cobran al precio viejo); bajarla reduce la línea existente.
+    Una línea no se borra: se cancela. Si parte de su cantidad ya está en una factura pendiente o cobrada, no se puede cancelar ni bajar de lo facturado hasta anular esa factura.
+  '''
+}
+
+Table bills {
+  id integer [pk, increment]
+  restaurant_id integer [not null]
+  table_id integer
+  table_name varchar(40) [not null, note: 'Copia del nombre de la mesa: la factura sigue legible si luego se renombra o se archiva la mesa.']
+  user_id integer [note: 'Quién la emitió.']
+  customer_id integer [note: 'Para cuando el cliente se identifique en la mesa.']
+  payment_method_id integer
+  open_datetime timestamptz [not null, default: `now()`, note: 'Cuándo se emite.']
+  close_datetime timestamptz [note: 'Cuándo se cobra. Con valor = pagada.']
+  voided_at timestamptz [note: 'Cuándo se anuló. Con valor = anulada. No pueden tener valor close_datetime y voided_at a la vez.']
+  voided_by_user_id integer
+  total decimal(10,2) [not null, note: 'Suma de cantidad por precio de sus bill_items.']
+
+  Note: '''
+    Estado: pendiente = ni close_datetime ni voided_at; pagada = close_datetime; anulada = voided_at. No se guarda un status aparte para que no pueda contradecir a las fechas.
+    [TUYO] Todos pueden emitir la factura.
+    [DECIDIDO] Cobrar para todos; anular solo encargado y propietario. Anular no borra nada: la factura queda como anulada con su contenido.
+    [DECIDIDO] Se cobra plato a plato: una mesa puede tener varias facturas pendientes a la vez (cada comensal paga lo suyo), y se pueden añadir comandas aunque ya haya facturas pendientes. En la v2 había como mucho una factura pendiente y bloqueaba las comandas nuevas: eso cambia.
+  '''
+}
+
+Table bill_items {
+  id integer [pk, increment]
+  bill_id integer [not null]
+  order_item_id integer [note: 'Línea de comanda que se cobra. Nulo permitido: la factura sigue completa aunque esa línea se elimine algún día.']
+  item_name varchar(120) [not null, note: 'Copia del nombre, para que la factura sea un documento completo en sí misma.']
+  unit_price decimal(10,2) [not null]
+  quantity integer [not null, note: 'Cuántas unidades de esa línea entran en esta factura. Puede ser menos que la cantidad de la línea.']
+  created_at timestamptz [not null, default: `now()`]
+
+  Note: '''
+    [DECIDIDO] Cobrar item a item, no solo comandas enteras. [DECIDIDO] Mecanismo: cada factura tiene sus propias líneas (como una factura real) y no un puntero en la comanda. Así una factura anulada conserva lo que contenía (no se puede esconder un cobro), una misma línea se reparte entre varias facturas (tres cañas: una factura con una y otra con dos) y no hace falta duplicar líneas para dividir la cuenta.
+    Reglas que comprueba el servicio:
+      1. Para cada línea de comanda, la suma de quantity en facturas no anuladas no supera su cantidad.
+      2. El total de la factura es la suma de quantity por unit_price de sus líneas.
+      3. Una línea está cobrada cuando toda su cantidad está en facturas pagadas.
+  '''
+}
+
+
+// ----------------------------------------------------------------------------
+// RELACIONES (con lo que pasa al borrar)
+// ----------------------------------------------------------------------------
+
+Ref: customers.user_id > users.id [delete: set null]
+
+Ref: roles.restaurant_id > restaurants.id [delete: no action]
+Ref: privilege_role.privilege_id > privileges.id [delete: cascade]
+Ref: privilege_role.role_id > roles.id [delete: cascade]
+Ref: users_restaurants_roles.user_id > users.id [delete: no action]
+Ref: users_restaurants_roles.restaurant_id > restaurants.id [delete: no action]
+Ref: users_restaurants_roles.role_id > roles.id [delete: no action]
+Ref: users_restaurants_roles.assigned_by_user_id > users.id [delete: set null]
+Ref: invitations.restaurant_id > restaurants.id [delete: no action]
+Ref: invitations.role_id > roles.id [delete: no action]
+Ref: invitations.invited_by_user_id > users.id [delete: set null]
+Ref: invitations.accepted_by_user_id > users.id [delete: set null]
+
+Ref: facilities.restaurant_id > restaurants.id [delete: no action]
+Ref: tables.restaurant_id > restaurants.id [delete: no action]
+Ref: tables.facility_id > facilities.id [delete: set null]
+Ref: payment_methods.restaurant_id > restaurants.id [delete: no action]
+
+Ref: categories.restaurant_id > restaurants.id [delete: no action]
+Ref: items.restaurant_id > restaurants.id [delete: no action]
+Ref: item_categories.category_id > categories.id [delete: cascade]
+Ref: item_categories.item_id > items.id [delete: cascade]
+
+Ref: reservations.table_id > tables.id [delete: no action]
+Ref: reservations.customer_id > customers.id [delete: no action]
+
+Ref: orders.restaurant_id > restaurants.id [delete: no action]
 Ref: orders.table_id > tables.id [delete: set null]
 Ref: orders.user_id > users.id [delete: set null]
-Ref: orders.bill_id > bills.id [delete: set null]
-Ref: orders_item.order_id > orders.id [delete: cascade]
+Ref: orders.customer_id > customers.id [delete: set null]
+Ref: orders_item.order_id > orders.id [delete: no action]
 Ref: orders_item.item_id > items.id [delete: set null]
 Ref: orders_item.user_id > users.id [delete: set null]
-Ref: bills.restaurant_id > restaurants.id [delete: cascade]
+
+Ref: bills.restaurant_id > restaurants.id [delete: no action]
 Ref: bills.table_id > tables.id [delete: set null]
 Ref: bills.user_id > users.id [delete: set null]
+Ref: bills.voided_by_user_id > users.id [delete: set null]
+Ref: bills.customer_id > customers.id [delete: set null]
 Ref: bills.payment_method_id > payment_methods.id [delete: set null]
-Ref: reservations.table_id > tables.id [delete: cascade]
-Ref: reservations.customer_id > customers.id [delete: cascade]
+Ref: bill_items.bill_id > bills.id [delete: no action]
+Ref: bill_items.order_item_id > orders_item.id [delete: set null]
+
+
+// ============================================================================
+// FUTURO (no se crea ahora; el esquema ya es compatible)
+//
+// membership_privileges: excepciones por persona. Columnas: id, membership_id (users_restaurants_roles),
+//     privilege_id, granted (verdadero añade un privilegio que su rol no da; falso lo quita).
+//     Privilegios de una persona = los de su rol + los añadidos - los quitados. Misma regla de no escalada:
+//     solo puedes añadir lo que tú tienes. Ejemplo [TUYO]: un camarero de confianza con bills.void, sin ser
+//     encargado; o dar el rol de encargado a alguien concreto.
+// menu_schedules: horarios de visibilidad de categorías o platos (desayunos hasta las 11:00...).
+// user_identities: acceso con Google u otros proveedores.
+// payments: varios pagos por factura (parte en efectivo y parte con tarjeta, propinas).
+// audit_events y order_item_events: quién hizo qué y cuándo, y cada cambio de estado de un plato, para analizar el uso.
+// item_prices: historial de precios de cada plato y cambios programados (happy hour, precio desde mañana). No hace falta
+//     para que los precios cambien sin afectar a lo anterior (eso ya lo garantizan las copias en comandas y facturas);
+//     sirve para analizar cómo evoluciona el precio y para programar cambios.
+// Opcional: users.signup_source (desde qué app se registró cada cuenta), útil para analizar.
+// ============================================================================
+
+
+// ============================================================================
+// DATOS SEMILLA (los inserta la migración 0002; tests/test_migrations.py comprueba esta tabla).
+// Propietario tiene todos (roles.all_privileges), no hace falta una fila por privilegio.
+//
+// privilegio            qué permite                                       Propietario Encargado Camarero Cocinero
+// orders.view           ver comandas                                           ✓          ✓        ✓        ✓ (solo platos de cocina)
+// orders.create         crear comandas                  [tuyo]                 ✓          ✓        ✓
+// orders.edit_own       editar las comandas que tomó él [CAMBIO]               ✓          ✓        ✓
+// orders.edit_any       editar cualquier comanda        [CAMBIO]               ✓          ✓
+// orders.cancel         cancelar platos o comandas                             ✓          ✓
+// orders.set_status     cambiar el estado de un plato                          ✓          ✓        ✓        ✓
+// bills.issue           emitir factura                  [tuyo: todos]          ✓          ✓        ✓        ✓
+// bills.pay             cobrar una factura                                     ✓          ✓        ✓
+// bills.void            anular una factura pendiente                           ✓          ✓
+// bills.view_history    ver el historial de facturas                           ✓          ✓
+// payments.manage       crear métodos de pago                                  ✓          ✓
+// menu.manage           platos y categorías             [tuyo: encargado]      ✓          ✓
+// tables.manage         mesas y zonas                   [tuyo: encargado]      ✓          ✓
+// reservations.manage   ver y cancelar reservas                                ✓          ✓
+// team.manage           invitar, otorgar y quitar roles [tuyo]                 ✓          ✓ (sin Propietario)
+//                       (solo roles que tú podrías otorgar)
+// restaurant.manage     editar o eliminar el restaurante                       ✓
+//
+// [CAMBIO] orders.edit se divide en edit_own y edit_any para no tener que programar el caso "solo las suyas"
+// como excepción: el camarero tiene la primera y el encargado ambas. Mismo comportamiento que aceptaste.
+// Roles de sistema: owner (Propietario, all_privileges), manager (Encargado), waiter (Camarero), cook (Cocinero).
+// Los inserta la migración y no se editan desde la app.
+// ============================================================================

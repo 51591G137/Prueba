@@ -11,6 +11,7 @@ alembic==1.20.0
 psycopg2-binary==2.9.13
 gunicorn==26.2.0
 
+# tzdata: base de datos de zonas horarias (Render no siempre trae la del sistema); la usa restaurants.timezone
 # Dependencias indirectas, también fijadas para que cada despliegue sea idéntico
 blinker==1.9.0
 click==8.5.0
@@ -20,4 +21,6 @@ Jinja2==3.1.6
 Mako==1.4.3
 MarkupSafe==3.0.4
 typing_extensions==4.16.0
+tzdata==2026.6
 Werkzeug==3.1.9
+

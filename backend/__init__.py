@@ -35,6 +35,15 @@ def create_app(overrides=None):
     register_error_handlers(app)
     register_blueprints(app)
 
+    @app.after_request
+    def revalidate_pages(response):
+        """Las páginas y sus scripts se revalidan siempre (el servidor contesta «sin cambios» si no hay novedades).
+        Así, tras desplegar una versión, ni el navegador ni la app Android siguen con un JavaScript antiguo que llamaría
+        a la API de antes."""
+        if response.mimetype in ("text/html", "text/css", "text/javascript", "application/javascript"):
+            response.headers["Cache-Control"] = "no-cache"
+        return response
+
     # Al arrancar se aplican las migraciones pendientes (ver migrations/versions/).
     # AUTO_MIGRATE=0 lo desactiva.
     if overrides.get("AUTO_MIGRATE", os.environ.get("AUTO_MIGRATE", "1") != "0"):

@@ -1,5 +1,6 @@
-"""Pruebas de las migraciones: actualización desde una base con restos de versiones anteriores
-(se descartan, sin tocar tablas ajenas), reinicio, ida y vuelta y ausencia de cambios pendientes.
+"""Pruebas de las migraciones: arranque sobre una base con restos de versiones anteriores (se descartan, sin tocar tablas
+ajenas), paso de la v2 a la v3 con datos (reinicio), datos de partida (roles y privilegios), claves foráneas, índices
+únicos parciales, valores por defecto, ausencia de cambios pendientes e ida y vuelta.
 
 Desde la raíz del repositorio:
     python tests/test_migrations.py                    # con SQLite temporal
@@ -22,9 +23,12 @@ from backend.core.extensions import db  # noqa: E402
 
 kind = sys.argv[1] if len(sys.argv) > 1 else "sqlite"
 url = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db") if kind == "sqlite" else os.environ["TEST_DATABASE_URL"]
-OTHERS = {"auditoria_externa"}  # tabla ajena a la app: la migración no debe tocarla
-EXPECTED = {"alembic_version", "bills", "customers", "items", "orders", "orders_item", "payment_methods",
-            "reservations", "restaurants", "tables", "users", "users_restaurants"}
+OTHERS = {"auditoria_externa"}  # tabla ajena a la app: ninguna migración debe tocarla
+V2 = {"alembic_version", "bills", "customers", "items", "orders", "orders_item", "payment_methods", "reservations",
+      "restaurants", "tables", "users", "users_restaurants"}
+V3 = {"alembic_version", "bill_items", "bills", "categories", "customers", "facilities", "invitations", "item_categories",
+      "items", "orders", "orders_item", "payment_methods", "privilege_role", "privileges", "reservations", "restaurants",
+      "roles", "tables", "users", "users_restaurants_roles"}
 passed = 0
 
 
@@ -36,9 +40,28 @@ def ok(condition, label):
     passed += 1
 
 
-# 1) Una base de datos con restos de versiones anteriores: tablas de la versión 1, otras con nombres
-#    de esta versión, otras que dependen de ellas (como un antiguo order_items -> menu_items) y una
-#    tabla que no es de esta app y que no se debe tocar.
+def scalar(sql, **params):
+    with db.engine.connect() as conn:
+        return conn.execute(sa.text(sql), params).scalar()
+
+
+def fails(sql, **params):
+    """True si la base de datos rechaza la sentencia (restricción única, not null...)."""
+    try:
+        with db.engine.begin() as conn:
+            conn.execute(sa.text(sql), params)
+        return False
+    except sa.exc.IntegrityError:
+        return True
+
+
+def names(sql):
+    with db.engine.connect() as conn:
+        return [r[0] for r in conn.execute(sa.text(sql))]
+
+
+# 1) Una base de datos con restos de la versión 1, otras tablas que dependen de ellas (como un antiguo order_items ->
+#    menu_items) y una tabla que no es de esta app y que no se debe tocar.
 engine = sa.create_engine(normalize_url(url))
 with engine.begin() as conn:
     for ddl in (
@@ -63,34 +86,118 @@ with engine.begin() as conn:
         conn.execute(sa.text(ddl))
 engine.dispose()
 
-# 2) La app arranca sobre esa base: migra y descarta lo antiguo
+# 2) La app arranca sobre esa base: aplica la 0001 y la 0002 y descarta lo antiguo
 app = create_app({"DATABASE_URL": url})
 with app.app_context():
     insp = sa.inspect(db.engine)
-    ok(set(insp.get_table_names()) == EXPECTED | OTHERS, f"tablas tras migrar: {sorted(insp.get_table_names())}")
+    ok(set(insp.get_table_names()) == V3 | OTHERS, f"tablas tras migrar: {sorted(set(insp.get_table_names()) ^ (V3 | OTHERS))}")
     ok("restaurant_id" in {c["name"] for c in insp.get_columns("orders")}, "orders es ya la tabla nueva")
-    ok("username" in {c["name"] for c in insp.get_columns("users")}, "users tiene la columna nueva «username»")
-    with db.engine.connect() as conn:
-        ok(conn.execute(sa.text("SELECT COUNT(*) FROM users")).scalar() == 0, "los datos de prueba antiguos se descartan")
-        ok(conn.execute(sa.text("SELECT nota FROM auditoria_externa")).scalar() == "no me borres", "la tabla ajena conserva sus datos")
-        ok(conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar() == "0001", "versión de esquema 0001")
+    ok({"deleted_at", "email", "is_active"} <= {c["name"] for c in insp.get_columns("users")}, "users tiene las columnas v3")
+    ok(scalar("SELECT COUNT(*) FROM users") == 0 and scalar("SELECT COUNT(*) FROM restaurants") == 0, "los datos de prueba antiguos se descartan")
+    ok(scalar("SELECT nota FROM auditoria_externa") == "no me borres", "la tabla ajena conserva sus datos")
+    ok(scalar("SELECT version_num FROM alembic_version") == "0002", "versión de esquema 0002")
     check(directory=MIGRATIONS_DIR)  # lanza un error si los modelos y las migraciones no coinciden
     ok(True, "los modelos y las migraciones coinciden (sin cambios pendientes)")
 
-# 3) Reiniciar sobre la misma base no hace nada ni falla
+    # 3) Datos de partida
+    ok(scalar("SELECT COUNT(*) FROM privileges") == 16, "16 privilegios")
+    ok(names("SELECT code FROM roles WHERE restaurant_id IS NULL ORDER BY id") == ["owner", "manager", "waiter", "cook"], "cuatro roles de sistema")
+    ok(scalar("SELECT all_privileges FROM roles WHERE code = 'owner'") in (True, 1), "el propietario tiene todos los privilegios")
+    ok(scalar("SELECT COUNT(*) FROM roles WHERE all_privileges AND code <> 'owner'") == 0, "solo el propietario los tiene todos")
+
+    def privileges_of(role):
+        return set(names(
+            "SELECT p.code FROM privileges p JOIN privilege_role pr ON pr.privilege_id = p.id "
+            "JOIN roles r ON r.id = pr.role_id WHERE r.code = '%s'" % role))
+
+    everything = set(names("SELECT code FROM privileges"))
+    ok(privileges_of("owner") == set(), "el propietario no necesita filas: usa all_privileges")
+    ok(privileges_of("manager") == everything - {"restaurant.manage"}, "el encargado tiene todo menos gestionar el restaurante")
+    ok("team.manage" in privileges_of("manager") and "restaurant.manage" not in privileges_of("manager"), "el encargado gestiona el equipo")
+    ok(privileges_of("waiter") == {"orders.view", "orders.create", "orders.edit_own", "orders.set_status", "bills.issue", "bills.pay"},
+       "privilegios del camarero")
+    ok(privileges_of("cook") == {"orders.view", "orders.set_status", "bills.issue"}, "privilegios del cocinero")
+    ok(not (privileges_of("waiter") & {"bills.void", "orders.cancel", "menu.manage", "team.manage"}), "el camarero no anula, cancela, edita el menú ni gestiona el equipo")
+
+    # 4) Claves foráneas: no se borra, salvo enlaces puros; set null solo en historial opcional
+    fks = {(t, fk["referred_table"], fk["options"].get("ondelete"))
+           for t in sa.inspect(db.engine).get_table_names() for fk in sa.inspect(db.engine).get_foreign_keys(t)}
+    for expected in [("privilege_role", "privileges", "CASCADE"), ("privilege_role", "roles", "CASCADE"),
+                     ("item_categories", "categories", "CASCADE"), ("item_categories", "items", "CASCADE"),
+                     ("orders", "tables", "SET NULL"), ("orders", "users", "SET NULL"), ("orders_item", "items", "SET NULL"),
+                     ("bills", "tables", "SET NULL"), ("bills", "users", "SET NULL"), ("bill_items", "orders_item", "SET NULL"),
+                     ("customers", "users", "SET NULL"), ("tables", "facilities", "SET NULL"),
+                     ("tables", "restaurants", None), ("reservations", "tables", None), ("orders_item", "orders", None),
+                     ("bill_items", "bills", None), ("items", "restaurants", None), ("users_restaurants_roles", "roles", None)]:
+        ok(expected in fks, f"clave foránea {expected}")
+    ok(not [f for f in fks if f[2] == "CASCADE" and f[0] not in ("privilege_role", "item_categories")], "CASCADE solo en enlaces puros")
+
+    # 5) Índices únicos parciales (en la base de datos, no solo en los modelos)
+    index_names = set()
+    for table in sa.inspect(db.engine).get_table_names():
+        index_names |= {i["name"] for i in sa.inspect(db.engine).get_indexes(table) if i.get("unique")}
+    for expected in ("uq_items_restaurant_name", "uq_categories_restaurant_name", "uq_payment_methods_name", "uq_roles_restaurant_name",
+                     "uq_invitations_pending", "uq_users_restaurants_roles_active", "uq_reservations_slot", "uq_customers_user_active"):
+        ok(expected in index_names, f"índice único parcial {expected}")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO restaurants (name) VALUES ('R')"))
+        conn.execute(sa.text("INSERT INTO items (restaurant_id, name, price) VALUES (1, 'Paella', 14)"))
+    ok(fails("INSERT INTO items (restaurant_id, name, price) VALUES (1, 'Paella', 15)"), "dos platos activos con el mismo nombre: rechazado")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("UPDATE items SET deleted_at = CURRENT_TIMESTAMP WHERE name = 'Paella'"))
+        conn.execute(sa.text("INSERT INTO items (restaurant_id, name, price) VALUES (1, 'Paella', 15)"))
+    ok(scalar("SELECT COUNT(*) FROM items WHERE name = 'Paella'") == 2, "con el anterior archivado, el nombre vuelve a estar libre")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO tables (restaurant_id, name, capacity) VALUES (1, 'M1', 4)"))
+        conn.execute(sa.text("INSERT INTO customers (name) VALUES ('Luis')"))
+        conn.execute(sa.text("INSERT INTO reservations (table_id, customer_id, date, time) VALUES (1, 1, '2099-01-01', '21:00:00')"))
+    ok(fails("INSERT INTO reservations (table_id, customer_id, date, time) VALUES (1, 1, '2099-01-01', '21:00:00')"), "doble reserva de la misma franja: rechazada")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("UPDATE reservations SET status = 'cancelada'"))
+        conn.execute(sa.text("INSERT INTO reservations (table_id, customer_id, date, time) VALUES (1, 1, '2099-01-01', '21:00:00')"))
+    ok(scalar("SELECT COUNT(*) FROM reservations") == 2, "tras cancelar, la franja se puede reservar de nuevo")
+
+    # 6) Valores por defecto en la base de datos (inserciones sin esas columnas)
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO users (username) VALUES ('Ana')"))
+        conn.execute(sa.text("INSERT INTO categories (restaurant_id, name) VALUES (1, 'Entrantes')"))
+    ok(scalar("SELECT is_active FROM users") in (True, 1), "users.is_active por defecto: verdadero")
+    ok(scalar("SELECT necesita_cocina FROM items WHERE price = 15") in (True, 1) and scalar("SELECT active FROM items WHERE price = 15") in (True, 1),
+       "items.necesita_cocina y active por defecto: verdadero")
+    ok((scalar("SELECT position FROM categories"), scalar("SELECT active FROM categories") in (True, 1), scalar("SELECT visible_menu FROM categories") in (True, 1)) == (0, True, True),
+       "categories: position 0, active y visible_menu verdaderos")
+    ok(scalar("SELECT timezone FROM restaurants") == "Europe/Madrid", "restaurants.timezone por defecto")
+    ok(scalar("SELECT status FROM reservations ORDER BY id LIMIT 1") == "cancelada" and scalar("SELECT created_at FROM reservations LIMIT 1") is not None, "fechas de creación automáticas")
+    ok(fails("INSERT INTO users (username, email) VALUES ('Otra', NULL), ('Otra', NULL), ('X', 'a@b'), ('Y', 'a@b')"), "email único (varios nulos sí)")
+
+# 7) Reiniciar sobre la misma base no hace nada ni falla
 create_app({"DATABASE_URL": url})
 ok(True, "segundo arranque sobre la misma base")
 
-# 4) Ida y vuelta
+# 8) El caso real de Render: una base que ya está en la v2 (revisión 0001) con datos. La 0002 los descarta, deja la v3 y
+#    no toca la tabla ajena.
+with app.app_context():
+    downgrade(directory=MIGRATIONS_DIR, revision="0001")
+    insp = sa.inspect(db.engine)
+    ok(set(insp.get_table_names()) == V2 | OTHERS, f"downgrade a 0001 deja el esquema v2: {sorted(set(insp.get_table_names()) ^ (V2 | OTHERS))}")
+    ok(scalar("SELECT version_num FROM alembic_version") == "0001", "versión 0001")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO users (username) VALUES ('Usuario de la v2')"))
+        conn.execute(sa.text("INSERT INTO restaurants (name) VALUES ('Restaurante de la v2')"))
+    upgrade(directory=MIGRATIONS_DIR)
+    ok(set(sa.inspect(db.engine).get_table_names()) == V3 | OTHERS, "upgrade desde la v2 deja el esquema v3")
+    ok(scalar("SELECT COUNT(*) FROM users") == 0 and scalar("SELECT COUNT(*) FROM restaurants") == 0, "los datos de la v2 se descartan")
+    ok(scalar("SELECT COUNT(*) FROM roles") == 4 and scalar("SELECT COUNT(*) FROM privileges") == 16, "y los datos de partida se vuelven a crear")
+    ok(scalar("SELECT nota FROM auditoria_externa") == "no me borres", "la tabla ajena sigue intacta")
+    check(directory=MIGRATIONS_DIR)
+    ok(True, "sin cambios pendientes tras el upgrade")
+
+# 9) Ida y vuelta completa
 with app.app_context():
     downgrade(directory=MIGRATIONS_DIR, revision="base")
-    ok(set(sa.inspect(db.engine).get_table_names()) <= {"alembic_version"} | OTHERS, "downgrade deja la base vacía (salvo la tabla ajena)")
+    ok(set(sa.inspect(db.engine).get_table_names()) <= {"alembic_version"} | OTHERS, "downgrade a base deja la base vacía (salvo la tabla ajena)")
     upgrade(directory=MIGRATIONS_DIR)
-    ok(set(sa.inspect(db.engine).get_table_names()) == EXPECTED | OTHERS, "upgrade tras downgrade")
-    fks = {(t, fk["referred_table"], fk["options"].get("ondelete"))
-           for t in sa.inspect(db.engine).get_table_names() for fk in sa.inspect(db.engine).get_foreign_keys(t)}
-    for expected in [("orders_item", "orders", "CASCADE"), ("orders", "tables", "SET NULL"), ("bills", "tables", "SET NULL"),
-                     ("reservations", "tables", "CASCADE"), ("tables", "restaurants", "CASCADE")]:
-        ok(expected in fks, f"clave foránea {expected}")
+    ok(set(sa.inspect(db.engine).get_table_names()) == V3 | OTHERS, "upgrade tras downgrade")
+    ok(scalar("SELECT COUNT(*) FROM roles") == 4, "datos de partida tras la ida y vuelta")
 
 print(f"OK: {passed} comprobaciones")
