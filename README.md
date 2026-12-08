@@ -135,9 +135,14 @@ Postgres: basta con poner su URL `postgresql://...` en `DATABASE_URL`.
 
 La migración `0002` es de **reinicio**: borra las tablas de la app (las de las versiones anteriores y las que
 dependen de ellas por clave foránea), crea el esquema v3 desde cero e inserta los datos de partida (privilegios y
-los roles propietario, encargado, camarero y cocinero). **Cualquier otra tabla de la base de datos no se toca**, así
-que puedes compartir el Postgres gratuito con otra app. Después tendrás que volver a crear usuarios, restaurantes,
-mesas y menú. **Es la última migración que borra datos**: las siguientes conservarán lo que haya.
+los roles propietario, encargado, camarero y cocinero). **Cualquier otra tabla de la base de datos no se toca**
+(tampoco la `alembic_version` de otra app), así que puedes compartir el Postgres gratuito con otra app mientras no
+use tablas con los mismos nombres que esta (`users`, `customers`, `restaurants`, `tables`, `items`, `orders`, `bills`,
+`reservations`, `roles`...); esas sí se borrarían. Después tendrás que volver a crear usuarios, restaurantes, mesas y
+menú. **Es la última migración que borra datos**: las siguientes conservarán lo que haya.
+
+Esta migración se ejecuta **la primera vez que la app arranca sobre una base de datos que no tiene su propio
+historial** (ver más abajo), aunque la base ya tuviera tablas de esta app de una versión anterior.
 
 Las páginas y los scripts se sirven con `Cache-Control: no-cache`, así que tras desplegar, el navegador y la app
 Android cargan siempre la versión nueva.
@@ -159,6 +164,16 @@ comparta la base), así que nunca propone borrarlas. Si quitas un modelo y quier
 escribe el `op.drop_table(...)` a mano en la migración.
 
 `AUTO_MIGRATE=0` desactiva la migración automática al arrancar.
+
+### El historial de migraciones tiene su propia tabla
+
+Alembic anota qué migraciones se han aplicado en una tabla, y por defecto se llama `alembic_version`, la misma para
+todos los proyectos. Si otro juego de migraciones ha usado antes esa base de datos, deja ahí una revisión que este
+código no conoce y el arranque se cae con `Can't locate revision identified by '0003'` (así falló el primer despliegue
+de la v3 en Render). Por eso **esta app guarda su historial en `alembic_version_mi_restaurante`** (constante
+`VERSION_TABLE` en `backend/__init__.py`) y no lee ni cambia la `alembic_version` de nadie. Si en Render ves ese mismo
+error con la tabla propia, es que el código desplegado es más antiguo que la base de datos: despliega el commit más
+reciente.
 
 ## Construir los APK
 

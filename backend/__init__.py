@@ -18,6 +18,11 @@ from .core.extensions import db, migrate, skip_foreign_tables
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MIGRATIONS_DIR = os.path.join(ROOT, "migrations")
 
+# El historial de migraciones de esta app vive en su propia tabla, no en la «alembic_version» que Alembic usa por defecto.
+# Así, otra app (u otro juego de migraciones) que haya usado la misma base de datos no puede confundir el arranque:
+# Alembic solo mira esta tabla y nunca se encuentra con una revisión que no conoce.
+VERSION_TABLE = "alembic_version_mi_restaurante"
+
 
 def create_app(overrides=None):
     """Crea la aplicación. 'overrides' (DATABASE_URL, AUTO_MIGRATE) sirve para las pruebas."""
@@ -27,7 +32,9 @@ def create_app(overrides=None):
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 
     db.init_app(app)
-    migrate.init_app(app, db, directory=MIGRATIONS_DIR, render_as_batch=True, include_object=skip_foreign_tables)
+    migrate.init_app(
+        app, db, directory=MIGRATIONS_DIR, render_as_batch=True, include_object=skip_foreign_tables, version_table=VERSION_TABLE
+    )
 
     from . import models  # noqa: F401  (registra las tablas)
     from .routes import register_blueprints

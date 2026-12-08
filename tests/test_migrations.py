@@ -1,6 +1,7 @@
 """Pruebas de las migraciones: arranque sobre una base con restos de versiones anteriores (se descartan, sin tocar tablas
-ajenas), paso de la v2 a la v3 con datos (reinicio), datos de partida (roles y privilegios), claves foráneas, índices
-únicos parciales, valores por defecto, ausencia de cambios pendientes e ida y vuelta.
+ajenas, incluida la «alembic_version» de otra app: el fallo de Render con la revisión '0003'), paso de la v2 a la v3 con
+datos (reinicio), datos de partida (roles y privilegios), claves foráneas, índices únicos parciales, valores por
+defecto, ausencia de cambios pendientes e ida y vuelta.
 
 Desde la raíz del repositorio:
     python tests/test_migrations.py                    # con SQLite temporal
@@ -17,16 +18,18 @@ sys.path.insert(0, ROOT)
 
 from flask_migrate import check, downgrade, upgrade  # noqa: E402
 
-from backend import MIGRATIONS_DIR, create_app  # noqa: E402
+from backend import MIGRATIONS_DIR, VERSION_TABLE, create_app  # noqa: E402
 from backend.core.config import normalize_url  # noqa: E402
 from backend.core.extensions import db  # noqa: E402
 
 kind = sys.argv[1] if len(sys.argv) > 1 else "sqlite"
 url = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db") if kind == "sqlite" else os.environ["TEST_DATABASE_URL"]
-OTHERS = {"auditoria_externa"}  # tabla ajena a la app: ninguna migración debe tocarla
-V2 = {"alembic_version", "bills", "customers", "items", "orders", "orders_item", "payment_methods", "reservations",
+# Tablas ajenas a la app: ninguna migración debe tocarlas. «alembic_version» es la de otro juego de migraciones que usó
+# la misma base de datos (en Render decía '0003'): esta app tiene la suya propia y no debe ni leerla ni cambiarla.
+OTHERS = {"auditoria_externa", "alembic_version"}
+V2 = {VERSION_TABLE, "bills", "customers", "items", "orders", "orders_item", "payment_methods", "reservations",
       "restaurants", "tables", "users", "users_restaurants"}
-V3 = {"alembic_version", "bill_items", "bills", "categories", "customers", "facilities", "invitations", "item_categories",
+V3 = {VERSION_TABLE, "bill_items", "bills", "categories", "customers", "facilities", "invitations", "item_categories",
       "items", "orders", "orders_item", "payment_methods", "privilege_role", "privileges", "reservations", "restaurants",
       "roles", "tables", "users", "users_restaurants_roles"}
 passed = 0
@@ -78,6 +81,8 @@ with engine.begin() as conn:
         "CREATE TABLE facilities (id INTEGER PRIMARY KEY, restaurant_id INTEGER REFERENCES restaurants(id), name VARCHAR(40))",
         "CREATE TABLE auditoria_externa (id INTEGER PRIMARY KEY, nota TEXT)",
         "INSERT INTO auditoria_externa (id, nota) VALUES (1, 'no me borres')",
+        "CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)",
+        "INSERT INTO alembic_version (version_num) VALUES ('0003')",
         "INSERT INTO users (id, name) VALUES (1, 'Ana')",
         "INSERT INTO restaurants (id, user_id, name) VALUES (1, 1, 'Vieja Paella')",
         "INSERT INTO menu_items (id, restaurant_id, name) VALUES (1, 1, 'Paella')",
@@ -86,7 +91,8 @@ with engine.begin() as conn:
         conn.execute(sa.text(ddl))
 engine.dispose()
 
-# 2) La app arranca sobre esa base: aplica la 0001 y la 0002 y descarta lo antiguo
+# 2) La app arranca sobre esa base (con una revisión '0003' ajena anotada en alembic_version, que antes la tumbaba):
+#    aplica la 0001 y la 0002 y descarta lo antiguo
 app = create_app({"DATABASE_URL": url})
 with app.app_context():
     insp = sa.inspect(db.engine)
@@ -95,7 +101,8 @@ with app.app_context():
     ok({"deleted_at", "email", "is_active"} <= {c["name"] for c in insp.get_columns("users")}, "users tiene las columnas v3")
     ok(scalar("SELECT COUNT(*) FROM users") == 0 and scalar("SELECT COUNT(*) FROM restaurants") == 0, "los datos de prueba antiguos se descartan")
     ok(scalar("SELECT nota FROM auditoria_externa") == "no me borres", "la tabla ajena conserva sus datos")
-    ok(scalar("SELECT version_num FROM alembic_version") == "0002", "versión de esquema 0002")
+    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0002", "versión de esquema 0002 en la tabla de historial propia")
+    ok(scalar("SELECT version_num FROM alembic_version") == "0003", "la alembic_version ajena ('0003') no se lee ni se cambia")
     check(directory=MIGRATIONS_DIR)  # lanza un error si los modelos y las migraciones no coinciden
     ok(True, "los modelos y las migraciones coinciden (sin cambios pendientes)")
 
@@ -180,7 +187,7 @@ with app.app_context():
     downgrade(directory=MIGRATIONS_DIR, revision="0001")
     insp = sa.inspect(db.engine)
     ok(set(insp.get_table_names()) == V2 | OTHERS, f"downgrade a 0001 deja el esquema v2: {sorted(set(insp.get_table_names()) ^ (V2 | OTHERS))}")
-    ok(scalar("SELECT version_num FROM alembic_version") == "0001", "versión 0001")
+    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0001", "versión 0001")
     with db.engine.begin() as conn:
         conn.execute(sa.text("INSERT INTO users (username) VALUES ('Usuario de la v2')"))
         conn.execute(sa.text("INSERT INTO restaurants (name) VALUES ('Restaurante de la v2')"))
@@ -195,9 +202,10 @@ with app.app_context():
 # 9) Ida y vuelta completa
 with app.app_context():
     downgrade(directory=MIGRATIONS_DIR, revision="base")
-    ok(set(sa.inspect(db.engine).get_table_names()) <= {"alembic_version"} | OTHERS, "downgrade a base deja la base vacía (salvo la tabla ajena)")
+    ok(set(sa.inspect(db.engine).get_table_names()) <= {VERSION_TABLE} | OTHERS, "downgrade a base deja la base vacía (salvo las tablas ajenas)")
     upgrade(directory=MIGRATIONS_DIR)
     ok(set(sa.inspect(db.engine).get_table_names()) == V3 | OTHERS, "upgrade tras downgrade")
     ok(scalar("SELECT COUNT(*) FROM roles") == 4, "datos de partida tras la ida y vuelta")
+    ok(scalar("SELECT version_num FROM alembic_version") == "0003", "y la alembic_version ajena sigue como estaba")
 
 print(f"OK: {passed} comprobaciones")
