@@ -6,9 +6,9 @@
 
 | Área | Responsable | Etiqueta |
 |---|---|---|
-| Backend (Python / Flask) | Responsable Backend | `[BE]` |
-| Frontend (JS / TS) | Compañero A | `[FE]` |
-| Esquema DB, lógica de negocio y base V3 | Guillermo | `[DB]` |
+| Backend (Python / Flask) | Chus | `[BE]` |
+| Frontend (JS / TS) | Javi | `[FE]` |
+| Esquema DB, lógica de negocio y base V3 | Guille | `[DB]` |
 | Contrato API transversal | Compartido | `[API]` |
 
 ---
