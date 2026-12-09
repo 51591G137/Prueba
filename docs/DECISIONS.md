@@ -1,0 +1,125 @@
+# Registro de Decisiones de Arquitectura (ADR)
+
+Historial en orden cronológico inverso. Entradas breves: Contexto · Opciones · Decisión · Consecuencias.
+
+---
+
+## ADR-008: Login antes que comprobación de privilegios e invitaciones
+
+- **Fecha:** 2026-12-09
+- **Estado:** Aceptada
+- **Contexto:** El README de `main` (V3) proponía implementar invitaciones y comprobación de privilegios antes que el login. Sin embargo, el código de autenticación ya está implementado en `dev-auth-backend` y el esquema V3 ya incluye `users.email`, `users.hashed_password` e `is_active`.
+- **Opciones:**
+  1. Implementar privilegios e invitaciones primero usando `user_id` del cuerpo JSON y migrar todo a tokens después.
+  2. Portar primero el login por email sobre V3 (Fase B / P0.1) y construir inmediatamente los permisos e invitaciones sobre `get_auth_user()`.
+- **Decisión:** Implementar **login primero** y después comprobaciones de pertenencia/privilegios e invitaciones.
+- **Consecuencias:**
+  - `+` Evita escribir y reescribir dos veces las comprobaciones de permisos; las invitaciones por email se aceptan con identidad real desde el primer día.
+  - `-` Para pruebas locales se inicia sesión con email/contraseña en lugar de elegir usuario en un desplegable.
+
+---
+
+## ADR-007: Email como identificador único de acceso (`username` como nombre para mostrar)
+
+- **Fecha:** 2026-12-02 *(actualizada 2026-12-09 para V3)*
+- **Estado:** Aceptada
+- **Contexto:** El personal no debe inventar ni recordar nombres de usuario únicos (dos camareros llamados «Carlos» no deben colisionar) y el correo ya es obligatorio para recuperar la contraseña. El esquema V3 de `main` ya alinea la tabla `users` con esto (`email varchar(254) unique`, `hashed_password`, `username` no único).
+- **Opciones:**
+  1. Mantener `username` como identificador único de acceso.
+  2. Usar `email` (en minúsculas, único y obligatorio al registrarse) como único identificador de acceso y dejar `username` solo como nombre para mostrar (UI, correos, autoría).
+- **Decisión:** Usar **`email`** para iniciar sesión; **`username`** es un nombre para mostrar no único (nunca se pide en el login). Se conserva el nombre de columna `username` y `hashed_password` de V3 para minimizar cambios.
+- **Consecuencias:**
+  - `+` UX de acceso más sencilla, sin colisiones de nombres y con recuperación de contraseña garantizada.
+  - `-` El formulario de login y `POST /api/auth/login` usan `{email, password}` en lugar de `username`.
+
+---
+
+## ADR-006: Modo VeriFactu y custodia de certificados
+
+- **Fecha:** 2026-12-02
+- **Estado:** Parcialmente aceptada (modo `VERI*FACTU` + outbox **Aceptada**; custodia de certificados **Propuesta**)
+- **Contexto:** El RRSIF permite envío en tiempo real (`VERI*FACTU`) o firma local XAdES + registro de eventos (`no VERI*FACTU`). Además, pedir a bares pequeños que suban y renueven su certificado `.p12` añade mucha fricción y riesgo de seguridad.
+- **Opciones:**
+  1. Modo `VERI*FACTU` (envío en tiempo real a AEAT + cola outbox en DB) vs `no VERI*FACTU` (firma XAdES local y log de eventos encadenado).
+  2. Custodia: plataforma como *colaborador social* / *apoderado* usando su propio certificado con autorización del bar en AEAT vs almacenar los `.p12` de cada bar.
+- **Decisión:**
+  - **Aceptada:** Modo **`VERI*FACTU`** con cola outbox en base de datos para reintentos ante cortes de red.
+  - **Propuesta (validar legalmente antes de P2):** Preferir ***colaborador social* / *apoderamiento*** frente a guardar claves privadas `.p12` de terceros.
+- **Consecuencias:**
+  - `+` Backend más simple (sin firma XML XAdES) y menor fricción de alta para los bares.
+  - `-` Requiere tramitar/verificar el encaje legal de *colaborador social* o *apoderamiento* antes de lanzar P2.
+
+---
+
+## ADR-005: Estrategia de base de datos (SQLite en local, PostgreSQL en producción)
+
+- **Fecha:** 2026-12-02
+- **Estado:** Aceptada
+- **Contexto:** SQLite facilita inspeccionar datos en local con extensiones del IDE durante P0/P1, mientras que producción en Render exige PostgreSQL persistente a coste 0 € y P2 necesitará bloqueos y triggers de Postgres.
+- **Opciones:**
+  1. Exigir Docker + PostgreSQL para todo el desarrollo local.
+  2. Mantener SQLite en local (P0/P1), PostgreSQL en producción (plan gratuito sin caducidad) y añadir un job de PostgreSQL en CI cuando arranque P2.
+- **Decisión:** **SQLite en desarrollo local** y **PostgreSQL en producción** (y en CI a partir de P2).
+- **Consecuencias:**
+  - `+` Cero fricción para levantar el entorno local.
+  - `-` `SELECT ... FOR UPDATE` y los triggers de inmutabilidad de P2 deberán probarse en CI contra PostgreSQL.
+
+---
+
+## ADR-004: Ventas en barra y momento de emisión del ticket fiscal
+
+- **Fecha:** 2026-12-02 *(actualizada 2026-12-09 para V3)*
+- **Estado:** Aceptada
+- **Contexto:** Los bares combinan mesas y consumiciones en barra sin mesa. En V3, `bills` soporta cobro plato a plato y varias facturas pendientes por mesa, y anular una factura ya conserva el registro (`voided_at`) en lugar de borrarlo.
+- **Opciones:**
+  1. Crear una mesa ficticia «Barra» y emitir registro fiscal al abrir la cuenta.
+  2. Permitir `table_id = NULL` (con `table_name = "Barra"` al ser `NOT NULL`) para barra y emitir el registro fiscal inmutable **al cobrar** (`pay_bill`).
+- **Decisión:** Soportar **barra con `table_id = NULL`** y emitir el registro fiscal **al cobrar**.
+- **Consecuencias:**
+  - `+` Mantiene el flujo actual de pre-facturas (`bills`) intacto y aprovecha el historial de anulaciones de V3.
+  - `-` Las consultas de barra deben permitir múltiples cuentas abiertas con `table_id IS NULL`.
+
+---
+
+## ADR-003: Contrato API, documentación en español y `AGENTS.md`
+
+- **Fecha:** 2026-12-02 *(actualizada 2026-12-09)*
+- **Estado:** Aceptada
+- **Contexto:** Equipo de 3 personas que trabaja con distintos agentes (Antigravity, Claude). Necesitamos una única fuente de verdad legible por Guillermo en español sin sobrecarga de herramientas OpenAPI.
+- **Opciones:**
+  1. Generar OpenAPI + carpetas separadas por ADR + una Skill bajo demanda para sincronizar docs.
+  2. Mantener 3 archivos en español (`docs/STATE.md`, `docs/ROADMAP.md`, `docs/DECISIONS.md`), conservar el código en inglés y usar `AGENTS.md` (+ `CLAUDE.md`) como regla siempre activa para actualizar los docs en cada cambio relevante.
+- **Decisión:** Estructura de **3 archivos en español bajo `docs/`** y regla siempre activa en **`AGENTS.md` / `CLAUDE.md`**.
+- **Consecuencias:**
+  - `+` Cero dependencias extra; cualquier agente lee y mantiene la documentación actualizada automáticamente.
+  - `-` Requiere revisar que los PRs actualicen la tabla de `docs/STATE.md` cuando cambian rutas o payloads.
+
+---
+
+## ADR-002: Alcance del MVP y orden de prioridades
+
+- **Fecha:** 2026-12-02 *(actualizada 2026-12-09 para V3)*
+- **Estado:** Aceptada
+- **Contexto:** La obligatoriedad de VeriFactu para sociedades se pospone a 2028; terminar el MVP operativo es más urgente. Además, V3 en `main` ya incorporó cobro plato a plato (cuentas divididas) y zonas (`facilities`).
+- **Opciones:**
+  1. Construir VeriFactu, modo offline y drivers ESC/POS antes de cerrar el MVP.
+  2. Priorizar P0 → P1 (online, impresión por navegador/PDF/QR en pantalla) → P2 (VeriFactu), aceptando el cobro plato a plato y `facilities` ya presentes en V3.
+- **Decisión:** Priorizar **P0 → P1 → P2**. Diferir a **P3** propinas, descuentos, consumiciones invitadas, ESC/POS y modo offline (PWA/IndexedDB).
+- **Consecuencias:**
+  - `+` Camino más corto hacia un MVP utilizable a coste 0 € para bares piloto.
+  - `-` El MVP requiere conexión a internet durante el servicio.
+
+---
+
+## ADR-001: Endurecimiento de seguridad en auth y SMTP con Gmail
+
+- **Fecha:** 2026-11-18
+- **Estado:** Aceptada
+- **Contexto:** La auditoría inicial detectó `SECRET_KEY` fija de respaldo, filtración del token de recuperación en la respuesta HTTP, rutas sin `@login_required`, login heredado sin contraseña y cookies sin endurecer.
+- **Opciones:**
+  1. RBAC completo + proveedor de correo externo (SendGrid/Resend).
+  2. Exigir `SECRET_KEY` en Render, endurecer cookies, ocultar el token de reset, proteger rutas con `login_required` y usar `smtplib` estándar con Gmail App Password.
+- **Decisión:** Endurecimiento mínimo + `smtplib` estándar. Detalles archivados en [`backend/docs/decisions/2026-11-18-auth-security-smtp.md`](../backend/docs/decisions/2026-11-18-auth-security-smtp.md) y [`2026-11-18-auth-security-smtp-walkthrough.md`](../backend/docs/decisions/2026-11-18-auth-security-smtp-walkthrough.md).
+- **Consecuencias:**
+  - `+` Cerró brechas críticas sin añadir dependencias.
+  - `-` Quedó pendiente portar estos cambios sobre el esquema V3 (P0.1) y añadir comprobación de privilegios por restaurante (P0.3).
