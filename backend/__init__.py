@@ -31,6 +31,19 @@ def create_app(overrides=None):
     app.config["SQLALCHEMY_DATABASE_URI"] = normalize_url(overrides["DATABASE_URL"]) if overrides.get("DATABASE_URL") else database_url(ROOT)
     app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {"pool_pre_ping": True}
 
+    # ponytail: SECRET_KEY required in prod, fixed fallback only for local dev
+    secret = overrides.get("SECRET_KEY") or os.environ.get("SECRET_KEY")
+    if not secret:
+        if os.environ.get("RENDER"):
+            raise RuntimeError("SECRET_KEY env var is required in production")
+        secret = "dev-secret-key-NOT-FOR-PRODUCTION"
+    app.config["SECRET_KEY"] = secret
+
+    # ponytail: harden session cookies for HTTPS in prod (Render)
+    app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+
     db.init_app(app)
     migrate.init_app(
         app, db, directory=MIGRATIONS_DIR, render_as_batch=True, include_object=skip_foreign_tables, version_table=VERSION_TABLE

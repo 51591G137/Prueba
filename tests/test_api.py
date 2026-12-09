@@ -88,10 +88,13 @@ def unique(prefix):
     return f"{prefix} {_n[0]}"
 
 
-def new_user(name=None, email=None):
-    payload = {"username": name or unique("Persona")}
-    if email:
-        payload["email"] = email
+def new_user(name=None, email=None, password="password123"):
+    _n[0] += 1
+    payload = {
+        "username": name or f"Persona {_n[0]}",
+        "email": email or f"persona{_n[0]}@ejemplo.com",
+        "password": password,
+    }
     return post("/api/users", **payload).get_json()["id"]
 
 
@@ -156,18 +159,27 @@ for path in ("/", "/restaurante/", "/static/js/restaurant/main.js", "/static/css
 check("ruta API inexistente -> JSON", err(get("/api/nada"), 404, "No encontrado"))
 check("método no permitido -> JSON", delete("/api/users").status_code == 405)
 
-# --- usuarios ---------------------------------------------------------------------------------------------------
-ana = post("/api/users", username="  Ana  ", email="  ANA@Ejemplo.COM ").get_json()
+# --- usuarios y autenticación ----------------------------------------------------------------------------------
+check("listar usuarios sin auth -> 401", get("/api/users").status_code == 401)
+check("ver usuario sin auth -> 401", get("/api/users/1").status_code == 401)
+ana = post("/api/users", username="  Ana  ", email="  ANA@Ejemplo.COM ", password="passwordAna123").get_json()
 check("crear usuario (sin email ni contraseña en la respuesta)", ana == {"id": 1, "username": "Ana"}, ana)
 with app.app_context():
     check("el email se guarda en minúsculas", db.session.get(User, 1).email == "ana@ejemplo.com")
     check("is_active por defecto", db.session.get(User, 1).is_active is True)
-check("username obligatorio", err(post("/api/users", username=""), 400, "obligatorio"))
-check("username largo", err(post("/api/users", username="x" * 81), 400, "80"))
-check("email duplicado (otra capitalización)", err(post("/api/users", username="Otra", email="ANA@ejemplo.com"), 409, "email"))
-check("email no válido", err(post("/api/users", username="Otra", email="sin-arroba"), 400, "email"))
-check("dos usuarios sin email son válidos", post("/api/users", username="Sin email 1").status_code == 201
-      and post("/api/users", username="Sin email 2").status_code == 201)
+ana_login = post("/api/auth/login", email="ANA@Ejemplo.COM", password="passwordAna123")
+check("login Ana por email (case-insensitive) devuelve token Bearer", ana_login.status_code == 200 and "token" in ana_login.get_json())
+auth_headers = {"Authorization": f"Bearer {ana_login.get_json()['token']}"}
+check("username obligatorio", err(post("/api/users", username="", email="u1@ejemplo.com", password="password123"), 400, "obligatorio"))
+check("username largo", err(post("/api/users", username="x" * 81, email="u2@ejemplo.com", password="password123"), 400, "80"))
+check("email obligatorio", err(post("/api/users", username="SinEmail", password="password123"), 400, "email"))
+check("contraseña obligatoria", err(post("/api/users", username="SinPass", email="sinpass@ejemplo.com"), 400, "obligatorio"))
+check("contraseña corta", err(post("/api/users", username="Corta", email="corta@ejemplo.com", password="123"), 400, "8"))
+check("email duplicado (otra capitalización)", err(post("/api/users", username="Otra", email="ANA@ejemplo.com", password="password123"), 409, "email"))
+check("email no válido", err(post("/api/users", username="Otra", email="sin-arroba", password="password123"), 400, "email"))
+check("dos usuarios con el mismo nombre para mostrar son válidos (ADR-007)",
+      post("/api/users", username="Carlos", email="carlos1@ejemplo.com", password="password123").status_code == 201
+      and post("/api/users", username="Carlos", email="carlos2@ejemplo.com", password="password123").status_code == 201)
 check("get usuario", get("/api/users/1").get_json() == ana)
 r = patch("/api/users/1", username="Ana María")
 check("renombrar usuario", r.status_code == 200 and r.get_json()["username"] == "Ana María")
@@ -177,6 +189,35 @@ bea = new_user("Bea", "bea@ejemplo.com")
 check("cambiar email a uno ajeno", err(patch(f"/api/users/{bea}", email="ANA@ejemplo.com"), 409, "email"))
 check("cambiar email a uno libre", patch(f"/api/users/{bea}", email="Bea2@Ejemplo.com").status_code == 200)
 check("listar usuarios", {u["id"] for u in get("/api/users").get_json()} >= {1, bea})
+
+# auth: Bearer header, logout, password reset y revocación tras eliminar cuenta
+check("login contraseña incorrecta -> 401", err(post("/api/auth/login", email="ana@ejemplo.com", password="wrong"), 401, "incorrectos"))
+check("login email inexistente -> 401", err(post("/api/auth/login", email="nadie@ejemplo.com", password="password123"), 401, "incorrectos"))
+c_clean = app.test_client()
+me_bearer = c_clean.get("/api/auth/me", headers=auth_headers)
+check("autenticación por Bearer header", me_bearer.status_code == 200 and me_bearer.get_json()["email"] == "ana@ejemplo.com")
+check("Bearer header inválido -> 401", c_clean.get("/api/auth/me", headers={"Authorization": "Bearer token_falso"}).status_code == 401)
+check("logout web", post("/api/auth/logout").status_code == 200)
+check("tras logout, /api/auth/me -> 401", get("/api/auth/me").status_code == 401)
+
+forgot = post("/api/auth/forgot-password", email="carlos1@ejemplo.com").get_json()
+check("forgot-password no filtra token en respuesta", forgot["ok"] is True and "token" not in forgot)
+with app.app_context():
+    from backend.core.auth import create_reset_token
+    carlos1 = User.query.filter_by(email="carlos1@ejemplo.com").first()
+    reset_token = create_reset_token(carlos1.id)
+check("reset contraseña corta -> 400", err(post("/api/auth/reset-password", token=reset_token, password="short"), 400, "8"))
+check("reset contraseña válido", post("/api/auth/reset-password", token=reset_token, password="newsecret456").status_code == 200)
+check("login con contraseña antigua falla", err(post("/api/auth/login", email="carlos1@ejemplo.com", password="password123"), 401, "incorrectos"))
+c1_login = post("/api/auth/login", email="carlos1@ejemplo.com", password="newsecret456")
+check("login con contraseña nueva funciona", c1_login.status_code == 200)
+c1_headers = {"Authorization": f"Bearer {c1_login.get_json()['token']}"}
+check("reset token inválido -> 400", err(post("/api/auth/reset-password", token="invalido", password="password123"), 400, "inválido"))
+check("eliminar cuenta invalida su Bearer token",
+      delete(f"/api/users/{c1_login.get_json()['user']['id']}").status_code == 200
+      and c_clean.get("/api/auth/me", headers=c1_headers).status_code == 401)
+# volver a iniciar sesión como Ana para el resto de pruebas
+check("re-login Ana", post("/api/auth/login", email="ana@ejemplo.com", password="passwordAna123").status_code == 200)
 
 # --- restaurantes: quien crea, es propietario ------------------------------------------------------------------
 r = post("/api/users/1/restaurants", name="  La Paella  ", address="Calle Mayor 1", phone="600123123")
@@ -607,7 +648,7 @@ delete(f"/api/restaurants/{w['restaurant']}")
 check("con el restaurante archivado ya no bloquea", delete(f"/api/users/{w['user']}").status_code == 200)
 alone = new_user("Sin restaurantes", "sola@ejemplo.com")
 check("una cuenta sin restaurantes se elimina sin más", delete(f"/api/users/{alone}").status_code == 200)
-again = post("/api/users", username="Vuelve", email="sola@ejemplo.com")
+again = post("/api/users", username="Vuelve", email="sola@ejemplo.com", password="password123")
 check("volver a registrar el mismo email crea una cuenta nueva con ID nuevo", again.status_code == 201 and again.get_json()["id"] != alone)
 linked = new_user("Con perfil", "perfil@ejemplo.com")
 with app.app_context():
@@ -693,7 +734,7 @@ if kind != "sqlite":
 
     w = new_world()
     order(w, [(w["cana"], 3)])
-    outcome = run_together([lambda cl: cl.post(f"/api/tables/{w['table']}/bills", json={"user_id": w["user"]}) for _ in range(8)])
+    outcome = run_together([lambda cl: cl.post(f"/api/tables/{w['table']}/bills", json={"user_id": w["user"]}, headers=auth_headers) for _ in range(8)])
     check("8 facturas simultáneas de los mismos platos: solo una", outcome == {201: 1, 409: 7}, outcome)
     with app.app_context():
         total_billed = sum(i.quantity for i in BillItem.query.join(Bill, Bill.id == BillItem.bill_id).filter(Bill.table_id == w["table"], Bill.voided_at.is_(None)))
@@ -704,8 +745,8 @@ if kind != "sqlite":
         order(w, [(w["cana"], 1)])
         b = post(f"/api/tables/{w['table']}/bills", user_id=w["user"]).get_json()["id"]
         outcome = run_together([
-            lambda cl: cl.post(f"/api/bills/{b}/pay", json={"payment_method_id": w["method"]}),
-            lambda cl: cl.post(f"/api/bills/{b}/void", json={"user_id": w["user"]}),
+            lambda cl: cl.post(f"/api/bills/{b}/pay", json={"payment_method_id": w["method"]}, headers=auth_headers),
+            lambda cl: cl.post(f"/api/bills/{b}/void", json={"user_id": w["user"]}, headers=auth_headers),
         ])
         final = row(Bill, b)
         check("cobrar y anular a la vez: solo una de las dos", outcome == {200: 1, 409: 1}

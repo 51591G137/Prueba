@@ -2,10 +2,13 @@
 
 async function request(path, { method = 'GET', body } = {}) {
   let res;
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  const token = localStorage.getItem('staff_token');
+  if (token) headers['Authorization'] = `Bearer ${token}`;
   try {
     res = await fetch(path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
@@ -18,7 +21,9 @@ async function request(path, { method = 'GET', body } = {}) {
     /* la respuesta no traía JSON */
   }
   if (!res.ok) {
-    throw new Error((data && data.error) || `El servidor respondió con un error (${res.status}). Inténtalo de nuevo.`);
+    const err = new Error((data && data.error) || `El servidor respondió con un error (${res.status}). Inténtalo de nuevo.`);
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

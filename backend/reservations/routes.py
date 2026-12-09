@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 
+from ..core.auth import login_required
 from ..core.errors import ApiError
 from ..core.extensions import db
 from ..core.queries import get_active
@@ -52,6 +53,7 @@ def list_customer_reservations(customer_id):
 
 
 @bp.get("/api/restaurants/<int:restaurant_id>/reservations")
+@login_required
 def list_restaurant_reservations(restaurant_id):
     """Reservas confirmadas del restaurante en una fecha (?date=AAAA-MM-DD) y, opcionalmente, a una hora (?time=HH:MM)."""
     get_active(Restaurant, restaurant_id)

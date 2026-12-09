@@ -7,9 +7,8 @@
 
 ## P0 — Fundaciones, Seguridad y Correcciones Críticas
 
-- [ ] **P0.1 `[BE][FE][API]` Portar autenticación por email sobre V3 (ADR-007, ADR-008)**
-  - *Trabajo:* Portar `backend/core/auth.py` (rechazando cuentas archivadas o con `is_active=False`), `backend/core/email.py`, endurecimiento de `SECRET_KEY`/cookies en `backend/__init__.py`, login `{email, password}` sobre `users.hashed_password`, recuperación de contraseña por email, `@login_required` en todas las rutas de staff (incluidas las nuevas de V3) y UI de login/reset en `static/js/restaurant/users.js`. Sin nuevas migraciones (`0002_esquema_v3` ya tiene las columnas).
-  - *Criterio de aceptación:* Login por email+contraseña funciona; rutas de staff devuelven `401` sin sesión/token; `flask --app app db heads` devuelve una única cabeza (`0002`); todos los tests pasan.
+- [x] **P0.1 `[BE][FE][API]` Portar autenticación por email sobre V3 (ADR-007, ADR-008)**
+  - *Hecho en `dev-auth-v3`:* `core/auth.py`, `core/email.py`, endurecimiento de `SECRET_KEY`/cookies, login `{email, password}` sobre `users.hashed_password`, recuperación por email, `@login_required` en todas las rutas de staff y UI en `users.js`/`restaurants.js` (sin nuevas migraciones; cabeza única `0002`).
 - [ ] **P0.2 `[BE][FE][API]` Derivar el usuario activo desde el token/sesión**
   - *Trabajo:* Sustituir `acting_user(data)` por `get_auth_user()` en los 7 puntos de uso; dejar de enviar `user_id` desde el frontend en comandas y facturas.
   - *Criterio de aceptación:* Crear comandas, emitir/anular facturas funciona sin `user_id` en el payload y cualquier `user_id` inyectado es ignorado.

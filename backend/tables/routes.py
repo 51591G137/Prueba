@@ -1,5 +1,6 @@
 from flask import Blueprint, jsonify, request
 
+from ..core.auth import login_required
 from ..core.queries import get_active
 from ..core.validation import body, parse_date, parse_time
 from ..reservations.service import reserved_table_ids
@@ -32,6 +33,7 @@ def list_tables(restaurant_id):
 
 
 @bp.post("/api/restaurants/<int:restaurant_id>/tables")
+@login_required
 def create_table(restaurant_id):
     restaurant = get_active(Restaurant, restaurant_id)
     table = service.create_table(restaurant, body())
@@ -39,17 +41,20 @@ def create_table(restaurant_id):
 
 
 @bp.get("/api/tables/<int:table_id>")
+@login_required
 def get_table(table_id):
     return jsonify(service.table_detail_json(service.get_table(table_id)))
 
 
 @bp.patch("/api/tables/<int:table_id>")
+@login_required
 def update_table(table_id):
     table = service.update_table(service.get_table(table_id), body())
     return jsonify(service.table_detail_json(table))
 
 
 @bp.delete("/api/tables/<int:table_id>")
+@login_required
 def delete_table(table_id):
     """Eliminar la mesa: se archiva. 409 si está ocupada."""
     service.archive_table(service.get_table(table_id))
