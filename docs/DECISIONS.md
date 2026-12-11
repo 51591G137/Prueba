@@ -4,6 +4,22 @@ Historial en orden cronológico inverso. Entradas breves: Contexto · Opciones �
 
 ---
 
+## ADR-009: Envío de correos por API HTTPS (Brevo) en lugar de SMTP en Render
+
+- **Fecha:** 2026-12-11
+- **Estado:** Aceptada
+- **Contexto:** En el plan gratuito de Render el firewall bloquea el tráfico saliente en los puertos SMTP (`25`, `465`, `587`). Como `backend/core/email.py` usaba `smtplib.SMTP` sin `timeout`, las peticiones a `POST /api/auth/forgot-password` se quedaban colgadas hasta que Gunicorn mataba el worker por timeout (`SystemExit: 1`, HTTP `500`).
+- **Opciones:**
+  1. Subir a un plan de pago en Render para desbloquear los puertos SMTP `465` y `587`.
+  2. Usar la API HTTPS de Resend (requiere dominio propio verificado para enviar a terceros).
+  3. Usar la API REST HTTPS de Brevo (`POST https://api.brevo.com/v3/smtp/email`, 300 emails/día gratis sin dominio propio) mediante `urllib.request` de la librería estándar, manteniendo fallback SMTP con `timeout` explícito (`10s`) y log en consola en local.
+- **Decisión:** Usar la **API HTTPS de Brevo** (`BREVO_API_KEY` + `EMAIL_FROM`) sobre `urllib.request` con timeout explícito (`EMAIL_TIMEOUT`, por defecto `10s`), conservando el fallback SMTP con timeout y el log en consola para desarrollo local.
+- **Consecuencias:**
+  - `+` Funciona en Render Free a coste 0 € sin dominio propio ni nuevas dependencias en `requirements.txt`, y un fallo de red ya no puede tumbar workers de Gunicorn.
+  - `-` Requiere cuenta gratuita en Brevo, remitente verificado y configurar `BREVO_API_KEY` y `EMAIL_FROM` en Render.
+
+---
+
 ## ADR-008: Login antes que comprobación de privilegios e invitaciones
 
 - **Fecha:** 2026-12-09

@@ -1,6 +1,6 @@
 # Estado del Sistema
 
-**Última actualización:** 2026-12-09 · **Rama base:** `main` (Esquema V3)
+**Última actualización:** 2026-12-11 · **Rama base:** `main` (Esquema V3)
 
 ## Propiedad del Equipo
 
@@ -17,10 +17,10 @@
 
 - **Backend:** Flask 3.1 (app factory en `backend/__init__.py`), blueprints modulares por dominio (`models.py`, `service.py`, `routes.py`), módulo `access/` (roles, privilegios, membresías e invitaciones, sin rutas todavía) y utilidades en `core/` (`mixins.py` con soft-delete y timestamps, `queries.py`, `locks.py`). Dependencias fijadas en `requirements.txt` (incluye `tzdata`).
 - **Base de datos:** SQLAlchemy 2 + Flask-Migrate/Alembic (`0001_esquema_inicial` → `0002_esquema_v3`, auto-aplicadas al arrancar salvo `AUTO_MIGRATE=0`). SQLite en desarrollo local y PostgreSQL en producción (`DATABASE_URL`). Fuente de verdad del esquema: [`docs/schema.dbml`](schema.dbml) (verificada por `tests/test_schema_doc.py`). Sin borrados en cascada salvo tablas puente (`item_categories`, `privilege_role`); soft-delete / anonimización en usuarios, clientes, restaurantes, mesas, platos, categorías y métodos de pago.
-- **Autenticación y permisos:** Login por **email + contraseña** (`users.hashed_password`), tokens Bearer firmados (`itsdangerous`, 30 días) + cookies de sesión endurecidas, y recuperación por correo (`smtplib`, log en local). `@login_required` protege todas las rutas de staff y rechaza cuentas archivadas o con `is_active=False`. **Aún faltan** comprobaciones de pertenencia al restaurante y privilegios por rol (P0.3) y derivar `acting_user` del token (P0.2).
+- **Autenticación y permisos:** Login por **email + contraseña** (`users.hashed_password`), tokens Bearer firmados (`itsdangerous`, 30 días) + cookies de sesión endurecidas, y recuperación por correo mediante la **API HTTPS de Brevo** (`urllib.request`, puerto 443), con fallback SMTP con timeout y log en consola en local. `@login_required` protege todas las rutas de staff y rechaza cuentas archivadas o con `is_active=False`. **Aún faltan** comprobaciones de pertenencia al restaurante y privilegios por rol (P0.3) y derivar `acting_user` del token (P0.2).
 - **Frontend:** Vanilla JS (ES modules, sin build step ni TypeScript), router por hash, dos SPAs ([`static/restaurante.html`](../static/restaurante.html) y [`static/cliente.html`](../static/cliente.html)), incluyendo `billing.js` para cobro plato a plato.
 - **Móvil:** GitHub Actions ([`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml)) genera un APK WebView con Capacitor apuntando a la URL de Render.
-- **Tests:** 3 scripts Python (`tests/test_api.py`, `tests/test_migrations.py`, `tests/test_schema_doc.py`) + prueba de navegador `tests/e2e_browser.py` (Playwright). Sin `pytest` ni CI automático en PR todavía.
+- **Tests:** 4 scripts Python (`tests/test_api.py`, `tests/test_email.py`, `tests/test_migrations.py`, `tests/test_schema_doc.py`) + prueba de navegador `tests/e2e_browser.py` (Playwright). Sin `pytest` ni CI automático en PR todavía.
 
 ---
 
