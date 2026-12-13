@@ -6,6 +6,11 @@ name: Construir APKs (restaurante y cliente)
 # Solo hay que reconstruirlos si cambias el nombre, el identificador o la URL de abajo.
 on:
   workflow_dispatch:
+    inputs:
+      render_url:
+        description: 'URL base de tu servicio en Render (vacío = vars.RENDER_URL o la URL por defecto)'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -20,18 +25,19 @@ jobs:
           - nombre: restaurante
             app_id: com.mirestaurante.restaurante
             app_name: Restaurante Gestión
-            app_url: https://prueba-defz.onrender.com/restaurante/
+            app_path: /restaurante/
             app_color: '#1e5a46'
           - nombre: cliente
             app_id: com.mirestaurante.cliente
             app_name: Restaurante Cliente
-            app_url: https://prueba-defz.onrender.com/cliente/
+            app_path: /cliente/
             app_color: '#86203f'
 
     env:
       APP_ID: ${{ matrix.app_id }}
       APP_NAME: ${{ matrix.app_name }}
-      APP_URL: ${{ matrix.app_url }}
+      BASE_URL: ${{ inputs.render_url || vars.RENDER_URL || 'https://prueba-defz.onrender.com' }}
+      APP_PATH: ${{ matrix.app_path }}
       APP_COLOR: ${{ matrix.app_color }}
       CAPACITOR_VERSION: 8.5.2 # Capacitor 8 necesita Node 22 y Java 21
       CAPACITOR_APP_VERSION: 8.1.1 # plugin que hace que el botón "Atrás" navegue por la web
@@ -68,7 +74,8 @@ jobs:
           mkdir www
           node - <<'EOF'
           const fs = require('fs');
-          const { APP_ID, APP_NAME, APP_URL, APP_COLOR } = process.env;
+          const { APP_ID, APP_NAME, BASE_URL, APP_PATH, APP_COLOR } = process.env;
+          const APP_URL = `${BASE_URL.replace(/\/+$/, '')}${APP_PATH}`;
 
           // Pantalla local: se muestra si la web no carga (sin internet o con Render aún
           // despertando) y reintenta sola cada 8 segundos.

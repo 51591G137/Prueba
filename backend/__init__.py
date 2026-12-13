@@ -11,7 +11,7 @@ import os
 from flask import Flask
 from flask_migrate import upgrade
 
-from .core.config import database_url, normalize_url
+from .core.config import database_url, load_dotenv, normalize_url
 from .core.errors import register_error_handlers
 from .core.extensions import db, migrate, skip_foreign_tables
 
@@ -26,6 +26,7 @@ VERSION_TABLE = "alembic_version_mi_restaurante"
 
 def create_app(overrides=None):
     """Crea la aplicación. 'overrides' (DATABASE_URL, AUTO_MIGRATE) sirve para las pruebas."""
+    load_dotenv(ROOT)
     overrides = overrides or {}
     app = Flask(__name__, static_folder=os.path.join(ROOT, "static"), static_url_path="/static")
     app.config["SQLALCHEMY_DATABASE_URI"] = normalize_url(overrides["DATABASE_URL"]) if overrides.get("DATABASE_URL") else database_url(ROOT)

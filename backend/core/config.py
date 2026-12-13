@@ -2,6 +2,29 @@
 import os
 
 
+def load_dotenv(project_root):
+    """Load key=value pairs from .env into os.environ without overwriting existing vars."""
+    env_path = os.path.join(project_root, ".env")
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, encoding="utf-8") as fh:
+        for raw in fh:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("export "):
+                line = line[7:].lstrip()
+            if "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            key = key.strip()
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
+                value = value[1:-1]
+            if key:
+                os.environ.setdefault(key, value)
+
+
 def normalize_url(url):
     """Render y otros proveedores dan a veces 'postgres://', formato que SQLAlchemy ya no acepta."""
     url = url.strip()
