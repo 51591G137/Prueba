@@ -9,23 +9,18 @@
 
 - [x] **P0.1 `[BE][FE][API]` Portar autenticación por email sobre V3 (ADR-007, ADR-008)**
   - *Hecho en `dev-auth-v3`:* `core/auth.py`, `core/email.py`, endurecimiento de `SECRET_KEY`/cookies, login `{email, password}` sobre `users.hashed_password`, recuperación por email, `@login_required` en todas las rutas de staff y UI en `users.js`/`restaurants.js` (sin nuevas migraciones; cabeza única `0002`).
-- [ ] **P0.2 `[BE][FE][API]` Derivar el usuario activo desde el token/sesión**
-  - *Trabajo:* Sustituir `acting_user(data)` por `get_auth_user()` en los 7 puntos de uso; dejar de enviar `user_id` desde el frontend en comandas y facturas.
-  - *Criterio de aceptación:* Crear comandas, emitir/anular facturas funciona sin `user_id` en el payload y cualquier `user_id` inyectado es ignorado.
-- [ ] **P0.3 `[BE]` Comprobación de pertenencia al restaurante y privilegios**
-  - *Trabajo:* Aplicar guardas de acceso sobre `users_restaurants_roles` y `privileges` (ya modelados en V3) en todas las rutas de restaurante.
-  - *Criterio de aceptación:* Test automatizado demuestra que Usuario A recibe `403` al acceder o modificar datos del Restaurante B o ejecutar acciones sin su privilegio.
-- [ ] **P0.4 `[DB][BE][API]` Dinero exacto con `Decimal`**
-  - *Trabajo:* Cambiar `Numeric(10, 2, asdecimal=False)` a `asdecimal=True` en `items`, `orders_item`, `bills` y `bill_items`; estandarizar serialización exacta en JSON (string o céntimos enteros).
-  - *Criterio de aceptación:* Cero conversiones a `float()` en cálculos de totales; tests de redondeo en verde.
+- [x] **P0.2 `[BE][FE][API]` Derivar el usuario activo desde el token/sesión**
+  - *Hecho en `dev-auth-v3`:* `get_current_user` en FastAPI deriva el usuario del Bearer token/cookie; los schemas Pydantic ignoran cualquier `user_id` en el payload; limpiado `user_id` en `frontend/legacy/js/restaurant/*.js`.
+- [x] **P0.3 `[BE]` Comprobación de pertenencia al restaurante y privilegios**
+  - *Hecho en `dev-auth-v3`:* `require_restaurant_member` y `require_privilege` aplicados en todas las rutas de staff sobre `users_restaurants_roles` y `privileges`, con tests de aislamiento `403` entre restaurantes y por rol.
+- [x] **P0.4 `[DB][BE][API]` Dinero exacto con `Decimal`**
+  - *Hecho en `dev-auth-v3`:* `Numeric(10, 2, asdecimal=True)` en modelos, aritmética pura `Decimal` (`MoneyInput`/`MoneyOutput`) y serialización JSON en string de 2 decimales (`"12.50"`), sin `float()`.
 - [x] **P0.5 `[DB]` Proteger historial de facturas ante borrados en cascada**
   - *Hecho en V3:* `0002_esquema_v3` elimina cascadas destructivas y aplica soft-delete/anonimización.
-- [ ] **P0.6 `[BE]` `pytest` + GitHub Actions CI en push/PR**
-  - *Trabajo:* Añadir `pytest` para ejecutar `tests/test_api.py`, `tests/test_migrations.py` y `tests/test_schema_doc.py` automáticamente en cada push/PR.
-  - *Criterio de aceptación:* Workflow de CI en verde en GitHub Actions.
-- [ ] **P0.7 `[API]` Sincronizar `README.md` con `docs/STATE.md`**
-  - *Trabajo:* Actualizar `README.md` tras completar P0.1 (login activo, rutas `/api/auth/*`, referencia a `docs/STATE.md`).
-  - *Criterio de aceptación:* `README.md` no contradice el estado real de autenticación ni el contrato API.
+- [x] **P0.6 `[BE]` `pytest` + GitHub Actions CI en push/PR**
+  - *Hecho en `dev-auth-v3`:* Suite `pytest` completa en `backend/tests/` y workflow `.github/workflows/ci.yml` (`ruff`, `mypy`, `pytest` SQLite + PostgreSQL 16, paridad OpenAPI).
+- [x] **P0.7 `[API]` Sincronizar `README.md` con `docs/STATE.md`**
+  - *Hecho en `dev-auth-v3`:* `README.md`, `backend/README.md`, `frontend/README.md`, `docs/STATE.md` y `frontend/contracts/openapi.json` sincronizados.
 
 ---
 

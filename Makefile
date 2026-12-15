@@ -15,7 +15,7 @@ format:
 	$(UV) run ruff format --check .
 
 typecheck:
-	$(UV) run mypy app tests
+	$(UV) run mypy app tests scripts
 
 test:
 	$(UV) run pytest
