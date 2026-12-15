@@ -1,18 +1,5 @@
-"""Minimal FastAPI entrypoint for Phase 2 boundary verification."""
+"""ASGI entrypoint for Uvicorn (uvicorn app.main:app)."""
 
-from fastapi import FastAPI
-
-
-def create_app() -> FastAPI:
-    """Create the FastAPI application instance."""
-    application = FastAPI(title="unavidamejor-api", version="0.1.0")
-
-    @application.get("/health")
-    def health() -> dict[str, str]:
-        """Liveness probe."""
-        return {"status": "ok"}
-
-    return application
-
+from app.factory import create_app
 
 app = create_app()

@@ -1,0 +1,100 @@
+"""Billing endpoints."""
+
+from fastapi import APIRouter, Body, status
+
+from app.access.service import require_privilege
+from app.billing import service
+from app.billing.schemas import BillIssueRequest, BillPayRequest, BillResponse, BillVoidRequest
+from app.core.dependencies import CurrentUserDep, DbDep
+from app.core.queries import get_active
+from app.restaurants.models import Restaurant
+from app.tables.service import get_table
+
+router = APIRouter(tags=["billing"])
+
+
+@router.get(
+    "/api/restaurants/{restaurant_id}/bills",
+    response_model=list[BillResponse],
+    response_model_exclude_none=True,
+)
+def list_bills(
+    restaurant_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> list[BillResponse]:
+    """List restaurant bills ordered newest first (requires bills.view_history)."""
+    get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant_id, "bills.view_history")
+    return service.restaurant_bills(db, restaurant_id)
+
+
+@router.post(
+    "/api/tables/{table_id}/bills",
+    response_model=BillResponse,
+    response_model_exclude_none=True,
+    status_code=status.HTTP_201_CREATED,
+)
+def issue_bill(
+    table_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+    payload: BillIssueRequest | None = Body(default=None),
+) -> BillResponse:
+    """Issue a bill for selected or all unbilled dishes on a table (requires bills.issue)."""
+    table = get_table(db, table_id)
+    require_privilege(db, current_user, table.restaurant_id, "bills.issue")
+    bill = service.issue_bill(db, table, current_user, payload)
+    return service.bill_response(db, bill, with_lines=True)
+
+
+@router.get(
+    "/api/bills/{bill_id}",
+    response_model=BillResponse,
+    response_model_exclude_none=True,
+)
+def get_bill(
+    bill_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> BillResponse:
+    """Get bill details (requires bills.issue, bills.pay, or bills.view_history)."""
+    bill = service.get_bill(db, bill_id)
+    require_privilege(db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.view_history")
+    return service.bill_response(db, bill, with_lines=True)
+
+
+@router.post(
+    "/api/bills/{bill_id}/pay",
+    response_model=BillResponse,
+    response_model_exclude_none=True,
+)
+def pay_bill(
+    bill_id: int,
+    payload: BillPayRequest,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> BillResponse:
+    """Pay a pending bill (requires bills.pay)."""
+    bill = service.get_bill(db, bill_id)
+    require_privilege(db, current_user, bill.restaurant_id, "bills.pay")
+    paid = service.pay_bill(db, bill, payload)
+    return service.bill_response(db, paid, with_lines=True)
+
+
+@router.post(
+    "/api/bills/{bill_id}/void",
+    response_model=BillResponse,
+    response_model_exclude_none=True,
+)
+def void_bill(
+    bill_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+    _payload: BillVoidRequest | None = Body(default=None),
+) -> BillResponse:
+    """Void a pending bill (requires bills.void; acting user derived from auth)."""
+    bill = service.get_bill(db, bill_id)
+    require_privilege(db, current_user, bill.restaurant_id, "bills.void")
+    voided = service.void_bill(db, bill, current_user)
+    return service.bill_response(db, voided, with_lines=True)
