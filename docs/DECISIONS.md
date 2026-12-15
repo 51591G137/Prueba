@@ -4,6 +4,21 @@ Historial en orden cronológico inverso. Entradas breves: Contexto · Opciones �
 
 ---
 
+## ADR-010: Migración a FastAPI + Pydantic v2, paridad PostgreSQL, desacoplamiento con OpenAPI y cierre de P0
+
+- **Fecha:** 2026-12-16
+- **Estado:** Aceptada *(actualiza ADR-003 y ADR-005 según las decisiones de la reunión del 11/12/2026)*
+- **Contexto:** Tras la reunión del 11/12/2026 (`MEETING-2026-12-11-DECISIONS.md`), el equipo acordó arrancar una base limpia con frontend desacoplado en React + `shadcn/ui` + CSS, usar PostgreSQL también en entorno local para mantener paridad con Render, y resolver la elección de framework backend y la deuda crítica P0 (`P0.2`, `P0.3`, `P0.4`, `P0.6`).
+- **Opciones:**
+  1. Mantener Flask 3.1 con `requirements.txt` y validación manual en `core/validation.py`, manteniendo documentación API exclusivamente manual.
+  2. Migrar el backend a **FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL** gestionado con `uv` (`backend/pyproject.toml`), exportar el contrato `frontend/contracts/openapi.json` para React, y cerrar `P0.2` (usuario desde token), `P0.3` (pertenencia y privilegios por restaurante), `P0.4` (aritmética exacta con `Decimal`) y `P0.6` (`pytest` + CI).
+- **Decisión:** Adoptar **FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL** con `uv`, separar `backend/` y `frontend/` con contrato `frontend/contracts/openapi.json` (actualizando ADR-003 sin eliminar `docs/STATE.md`), usar `docker-compose.yml` con PostgreSQL en local manteniendo tipos portables para tests herméticos en CI/local (actualizando ADR-005), y cerrar `P0.2`, `P0.3`, `P0.4` y `P0.6` preservando intacto el esquema V3 (`0002_esquema_v3`).
+- **Consecuencias:**
+  - `+` Validación tipada automática, contrato OpenAPI 3.1 siempre sincronizado para `frontend/`, aislamiento multi-tenant con RBAC activo, aritmética monetaria exacta con `Decimal` y suite `pytest` + `ruff` + `mypy` en CI.
+  - `-` El prototipo Vanilla JS anterior pasa a `frontend/legacy/` como referencia hasta implementar las pantallas en React + `shadcn/ui`.
+
+---
+
 ## ADR-009: Envío de correos por API HTTPS (Brevo) en lugar de SMTP en Render
 
 - **Fecha:** 2026-12-11
