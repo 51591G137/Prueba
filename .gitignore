@@ -7,4 +7,3 @@ app.db
 instance/
 node_modules/
 app-movil/
-.DS_Store
