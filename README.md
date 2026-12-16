@@ -44,9 +44,10 @@ make check-all
 
 ## Deploy on Render
 
-Use [`render.yaml`](render.yaml) (Render Blueprint) to provision `unavidamejor-db` (PostgreSQL), `unavidamejor-api` (FastAPI + `uv`), and `unavidamejor-web` (React Static Site + `pnpm`) automatically. Fill in the three cross-service URL variables once the services are created:
-- `PUBLIC_APP_URL` & `CORS_ORIGINS` (e.g. `["https://<your-web>.onrender.com"]`) on `unavidamejor-api`
-- `VITE_API_BASE_URL` (e.g. `https://<your-api>.onrender.com`) on `unavidamejor-web`
+Configure the Backend and Frontend as two separate services in Render:
+
+- **Backend (Web Service):** `Root Directory: backend` · Build: `uv sync --frozen --no-dev` · Start: `uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT` · Health Check: `/health`. Set `ENVIRONMENT=production`, `DATABASE_URL`, `SECRET_KEY`, `PUBLIC_APP_URL`, and `CORS_ORIGINS`.
+- **Frontend (Static Site):** `Root Directory: frontend` · Build: `pnpm install --frozen-lockfile && pnpm build` · Publish: `dist` · Rewrite: `/*` → `/index.html`. Set `NODE_VERSION=22.24.0` and `VITE_API_BASE_URL`.
 
 ## Documentation
 
