@@ -4,6 +4,25 @@ Historial en orden cronológico inverso. Entradas breves: Contexto · Opciones �
 
 ---
 
+## ADR-011: Endurecimiento integral de seguridad y cierre de funcionalidades backend P1 (migración `0003`)
+
+- **Fecha:** 2026-12-16
+- **Estado:** Aceptada
+- **Contexto:** Antes de que el equipo de frontend arranque desde cero la aplicación en React + `shadcn/ui` contra `frontend/contracts/openapi.json`, era necesario cerrar las brechas de seguridad del backend (tokens no revocables, rutas abiertas de comensales `/api/customers` y `/api/reservations`, listado global `/api/users`, ausencia de rate limiting, CSRF en cookies, límite de cuerpo HTTP, cabeceras de seguridad y validación de URLs/caracteres de control) y completar las capacidades backend del MVP operativo (`P1.1`, `P1.3`, `P1.4`, `P1.5`, `P1.6`, `P1.7`, categorías y zonas).
+- **Opciones:**
+  1. Dejar las rutas de comensales abiertas y posponer el endurecimiento de tokens y los endpoints P1 hasta tener el nuevo frontend.
+  2. Aplicar endurecimiento completo de seguridad en `app/core/`, `app/users/`, `app/customers/` y `app/reservations/`, añadir la migración no destructiva `0003_security_and_p1_mvp` y cerrar todos los endpoints P1 de backend en OpenAPI (`53` rutas).
+- **Decisión:**
+  - **Revocación de sesiones y reset de un solo uso:** Añadir `users.token_version` + huella SHA-256 de 16 caracteres `password_fingerprint` en tokens Bearer/reset, `POST /api/auth/logout-all`, exigencia de `current_password` al cambiar email o contraseña, login con verificación en tiempo constante (`DUMMY_PASSWORD_HASH`) y `PUBLIC_APP_URL` para evitar *Host-header poisoning*.
+  - **Seguridad de comensales y aislamiento de directorio:** Emitir capability tokens firmados (`manage_token` vía `X-Manage-Token` o `?manage_token=`) para clientes/reservas invitados y endpoints autenticados `GET/POST /api/customers/me`, bloqueando la enumeración anónima (`401`/`403`); restringir `GET /api/users` y `GET /api/users/{id}` a compañeros con membresía activa compartida.
+  - **Defensas perimetrales:** `RateLimiter` acotado en memoria (`429` + `Retry-After`, ignorando `X-Forwarded-For` salvo `USE_PROXY_HEADERS`), guardia CSRF por `Origin`/`Sec-Fetch-Site` en cookies, límite de cuerpo de `1 MiB` (`413`), cabeceras de seguridad (`HSTS` y `/docs` desactivado en producción), rechazo de bytes NUL/control y URLs `javascript:`/`data:`, y reglas Bandit `S` + Bugbear `B` en `ruff`.
+  - **Cierre backend P1 (`0003_security_and_p1_mvp`):** Ventas en barra sin mesa (`P1.1`), `tax_rate` `Decimal(5,2)` y `tax_breakdown` (`P1.3`), cola de cocina/barra (`P1.4`), recibo imprimible (`P1.5`), `duration_minutes`/`guests`/solapes en reservas (`P1.6`), roles/miembros/invitaciones con `token_hash` SHA-256 y no-escalado (`P1.7`), más CRUD de categorías y zonas (`facilities`).
+- **Consecuencias:**
+  - `+` Backend endurecido de extremo a extremo y contrato OpenAPI completo de `53` rutas listo para que React + `shadcn/ui` integre todo P1 sin retrabajo.
+  - `-` El rate limiter es en memoria por proceso (habrá que migrarlo a Redis si se despliegan múltiples workers simultáneos).
+
+---
+
 ## ADR-010: Migración a FastAPI + Pydantic v2, paridad PostgreSQL, desacoplamiento con OpenAPI y cierre de P0
 
 - **Fecha:** 2026-12-16

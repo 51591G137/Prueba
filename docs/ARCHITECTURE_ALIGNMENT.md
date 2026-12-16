@@ -11,7 +11,7 @@
 All architectural and implementation conflicts are resolved strictly in this order:
 
 1. **Last Meeting Decisions (2026-12-11 + Confirmed Backend Decisions)** — Absolute priority. Overrides any conflicting statement in `docs/` or legacy code.
-2. **Proven V3 Domain Logic & Schema** — Preserves the 19-table V3 relational model (`0001_esquema_inicial` → `0002_esquema_v3`, `docs/schema.dbml`), soft-delete/anonymization invariants, item-level order status, and item-by-item split billing unless superseded by #1.
+2. **Proven V3 Domain Logic & Schema** — Preserves the 19-table V3 relational model (`0001_esquema_inicial` → `0002_esquema_v3` → non-destructive `0003_security_and_p1_mvp`, `docs/schema.dbml`), soft-delete/anonymization invariants, item-level order status, and item-by-item split billing unless superseded by #1.
 3. **Vision & Roadmap Docs (`docs/ROADMAP.md`, `docs/STATE.md`, `docs/DECISIONS.md`)** — Domain background and future roadmap, not a mandate to build deferred phases in the base setup.
 
 ---
@@ -48,6 +48,6 @@ The repository is structured as a decoupled monorepo with strict boundaries:
 | Scope | Included in Base Repository (Tonight) | Explicitly Deferred |
 |---|---|---|
 | **Infrastructure** | `backend/` (`uv`, FastAPI, SQLAlchemy 2.0, Alembic, Pydantic v2), `frontend/` boundary + `openapi.json`, `docker-compose.yml`, `Makefile`, `.env.example`, GitHub Actions CI. | React + `shadcn/ui` UI implementation, Capacitor APK URL updates. |
-| **Auth & RBAC** | Email + password auth, Bearer token + HttpOnly cookie session, password reset via Brevo HTTPS / SMTP / log, `P0.2` token-derived `current_user`, `P0.3` membership & role privilege enforcement. | `P1.7` team invitation routes & UI, customer login (`customers.user_id` auth), OAuth/Google login. |
-| **Core Restaurant V3 Modules** | All 10 V3 modules ported cleanly: `users`, `access`, `restaurants`, `tables`, `menu`, `payments`, `orders`, `billing`, `customers`, `reservations`. | `P1.1` bar orders (`table_id = NULL`) routes/UI, `P1.3` IVA rates & breakdown, `P1.4` kitchen screen, `P1.5` printable receipt, `P1.6` reservation duration overlaps. |
-| **Compliance & Post-MVP** | `P0.4` exact `Decimal` money arithmetic & serialization, immutable V3 `0002` schema parity. | `P2` VeriFactu (`fiscal_records`, `SHA-256` chain, AEAT outbox, certificates), `P3` (tips, discounts, courtesy items, offline PWA/IndexedDB, ESC/POS printers). |
+| **Auth & RBAC** | Email + password auth, Bearer token + HttpOnly cookie session, `token_version` + `password_fingerprint` revocation (`logout-all`, single-use reset), `current_password` guard, `P0.2` token-derived `current_user`, `P0.3` membership & role privilege enforcement, `P1.7` roles/members/invitations (`token_hash`), `X-Manage-Token` + `/api/customers/me` diner security, rate limiting, CSRF cookie guard, 1 MiB body limit, security headers. | OAuth/Google login, multi-worker Redis rate-limit store. |
+| **Core Restaurant V3 + P1 Modules** | All 10 V3 modules plus P1 backend features (`53` OpenAPI paths): categories & facilities CRUD, `P1.1` bar orders/bills (`table_id = NULL`), `P1.3` `Decimal` `tax_rate` & `tax_breakdown`, `P1.4` kitchen/bar KDS queue, `P1.5` structured printable receipt, `P1.6` reservation `duration_minutes`/`guests`/capacity/overlap enforcement. | React + `shadcn/ui` UI screens for P1 flows. |
+| **Compliance & Post-MVP** | `P0.4` exact `Decimal` money arithmetic & serialization, non-destructive `0003` schema parity (`19` tables, `160` columns). | `P2` VeriFactu (`fiscal_records`, `SHA-256` chain, AEAT outbox, certificates), `P3` (tips, discounts, courtesy items, offline PWA/IndexedDB, ESC/POS printers). |

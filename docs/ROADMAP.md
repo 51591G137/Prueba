@@ -27,25 +27,24 @@
 ## P1 — MVP Operativo de Restaurante (Prioridad antes de VeriFactu)
 
 - [ ] **P1.1 `[DB][BE][FE][API]` Ventas en barra / mostrador (sin mesa)**
-  - *Trabajo:* Soportar comandas y facturas con `table_id = NULL` y `table_name = "Barra"` (u otra etiqueta), permitiendo varias cuentas abiertas simultáneas en barra y una vista de barra en el frontend.
-  - *Criterio de aceptación:* El personal puede tomar, servir y cobrar pedidos de barra sin asignar una mesa física.
+  - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET/POST /api/restaurants/{id}/bar/orders` y `POST /api/restaurants/{id}/bar/bills` soportan pedidos y cobros con `table_id = NULL`, con bloqueo en `archive_restaurant` si hay consumiciones de barra pendientes.
+  - *Pendiente `[FE]`:* vista de barra y cuentas abiertas simultáneas en React + `shadcn/ui`.
 - [x] **P1.2 `[BE][FE]` Editar y eliminar restaurantes y métodos de pago**
   - *Hecho en V3:* Edición y archivado (soft-delete) de restaurantes y archivado de métodos de pago ya implementados.
 - [ ] **P1.3 `[DB][BE][FE]` Tipos de IVA y desglose fiscal**
-  - *Trabajo:* Añadir tipo de IVA por plato (`10%` comida, `21%` alcohol, etc.), copiarlo en `orders_item` / `bill_items` al pedir/facturar y exponer el desglose (base imponible + cuota por tipo + total) en factura y UI.
-  - *Criterio de aceptación:* Pedidos mixtos calculan base, cuota por tipo y total exactos.
+  - *Hecho en backend (`dev-auth-v3`, `0003`):* `tax_rate` `Numeric(5, 2)` en `items`, `orders_item` y `bill_items`, con `tax_breakdown` exacto en `Decimal` (base imponible, cuota por tipo y total) en todas las respuestas de factura.
+  - *Pendiente `[FE]`:* selector de tipo de IVA/IGIC en carta y desglose fiscal en UI.
 - [ ] **P1.4 `[FE]` Pantalla dedicada de cocina / barra**
-  - *Trabajo:* *Parcialmente hecho en V3* (estado por plato, `necesita_cocina` y rol `cook` ya existen). Falta la vista dedicada en `/restaurante/` que filtre platos pendientes y permita avanzar su estado con un toque.
-  - *Criterio de aceptación:* Cocina ve solo platos con `necesita_cocina=True` y cambia su estado sin entrar mesa por mesa.
+  - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET /api/restaurants/{id}/kitchen/items?station=cocina|barra|todos` devuelve los platos activos ordenados para KDS junto con `PATCH /api/order-items/{id}`.
+  - *Pendiente `[FE]`:* vista dedicada de cocina/barra en React + `shadcn/ui`.
 - [ ] **P1.5 `[FE]` Ticket imprimible (impresión navegador / PDF / QR en pantalla)**
-  - *Trabajo:* Vista de ticket/recibo usando `window.print()` y CSS `@media print` (con hueco preparado para el QR de P2).
-  - *Criterio de aceptación:* Las facturas cobradas se imprimen o guardan en PDF limpiamente sin librerías de impresora.
-- [ ] **P1.6 `[DB][BE]` Duración de reservas y prevención de solapes**
-  - *Trabajo:* *Parcialmente hecho en V3* (cancelar ya conserva historial). Falta añadir duración de reserva y rechazar solapes en la misma mesa.
-  - *Criterio de aceptación:* Reservar dentro de la ventana ocupada de otra reserva devuelve `409`.
+  - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET /api/bills/{id}/receipt` devuelve el recibo estructurado (cabecera, líneas, `tax_breakdown`, método de pago y hueco para QR P2).
+  - *Pendiente `[FE]`:* plantilla de ticket con `window.print()` y `@media print` en React.
+- [x] **P1.6 `[DB][BE]` Duración de reservas y prevención de solapes**
+  - *Hecho en `dev-auth-v3` (`0003`):* `duration_minutes` (defecto `90`, rango `15`–`480`), `guests` con validación de capacidad de mesa y detección de solapes horarios devolviendo `409`.
 - [ ] **P1.7 `[BE][FE]` Gestión de equipo e invitaciones**
-  - *Trabajo:* Exponer rutas y pantalla para `invitations` y asignación de roles (ya modelados en V3), sobre el login real de P0.1.
-  - *Criterio de aceptación:* Un propietario invita por email, la persona acepta con su cuenta y obtiene su rol en el restaurante.
+  - *Hecho en backend (`dev-auth-v3`, `0003`):* `my-access`, `roles`, `members` (edición y baja con control anti-escalado y protección de único propietario), `invitations` (token SHA-256) y `POST /api/invitations/accept`.
+  - *Pendiente `[FE]`:* pantallas de equipo e invitaciones en React + `shadcn/ui`.
 - [ ] **P1.8 `[BE]` Hosting MVP a 0 € con PostgreSQL persistente**
   - *Trabajo:* Conectar un PostgreSQL gratuito que no caduque (p. ej., Neon/Supabase/Aiven) vía `DATABASE_URL` en Render, manteniendo SQLite para desarrollo local.
   - *Criterio de aceptación:* Los datos sobreviven a reinicios/reposo de Render con coste 0 €/mes.
