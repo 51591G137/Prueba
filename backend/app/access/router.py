@@ -1,6 +1,6 @@
 """Team roles, memberships, and invitation endpoints (P1.7)."""
 
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Depends, status
 
 from app.access import service
 from app.access.schemas import (
@@ -14,6 +14,7 @@ from app.access.schemas import (
 )
 from app.core.dependencies import CurrentUserDep, DbDep, SettingsDep
 from app.core.queries import get_active
+from app.core.ratelimit import rate_limit
 from app.restaurants.models import Restaurant
 from app.users.schemas import DeletedResponse
 
@@ -106,6 +107,7 @@ def remove_member(
     "/api/restaurants/{restaurant_id}/invitations",
     response_model=InvitationResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("team_invite", 20, 300))],
 )
 def create_invitation(
     restaurant_id: int,
@@ -164,7 +166,11 @@ def revoke_invitation(
     )
 
 
-@router.post("/api/invitations/accept", response_model=MemberResponse)
+@router.post(
+    "/api/invitations/accept",
+    response_model=MemberResponse,
+    dependencies=[Depends(rate_limit("invite_accept", 10, 300))],
+)
 def accept_invitation(
     payload: InvitationAccept,
     db: DbDep,

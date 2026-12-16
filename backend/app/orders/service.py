@@ -257,6 +257,10 @@ def _lock_table_of(db: Session, order: Order) -> None:
         table = db.get(RestaurantTable, order.table_id)
         if table is not None:
             lock_row(db, table)
+    else:
+        restaurant = db.get(Restaurant, order.restaurant_id)
+        if restaurant is not None:
+            lock_row(db, restaurant)
 
 
 def create_order(db: Session, table: RestaurantTable, user: User, payload: OrderCreate) -> Order:

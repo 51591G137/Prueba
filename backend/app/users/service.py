@@ -28,6 +28,7 @@ from app.users.schemas import UserCreate, UserUpdate
 DELETED_NAME = "Usuario eliminado"
 EMAIL_TAKEN = "Ya hay una cuenta con ese email."
 MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
 DUMMY_PASSWORD_HASH = hash_password("constant-time-dummy-password")
 
 security_logger = logging.getLogger("app.security")
@@ -91,8 +92,14 @@ def _commit_user(db: Session) -> None:
 
 
 def _validate_password(password: str) -> str:
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in password):
+        raise ValidationAppError("La contraseña contiene caracteres de control no permitidos.")
+    if not password.strip():
+        raise ValidationAppError("La contraseña no puede estar vacía.")
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValidationAppError(f"La contraseña debe tener al menos {MIN_PASSWORD_LENGTH} caracteres.")
+    if len(password) > MAX_PASSWORD_LENGTH:
+        raise ValidationAppError(f"La contraseña no puede superar {MAX_PASSWORD_LENGTH} caracteres.")
     return password
 
 
@@ -126,11 +133,11 @@ def create_user(db: Session, payload: UserCreate) -> User:
     existing = db.scalar(sa.select(User.id).where(User.email == payload.email))
     if existing is not None:
         raise ConflictError(EMAIL_TAKEN)
-    _validate_password(payload.password)
+    password = _validate_password(payload.password)
     user = User(
         username=payload.username,
         email=payload.email,
-        hashed_password=hash_password(payload.password),
+        hashed_password=hash_password(password),
     )
     db.add(user)
     _commit_user(db)
@@ -141,7 +148,7 @@ def create_user(db: Session, payload: UserCreate) -> User:
 def update_user(db: Session, user: User, payload: UserUpdate) -> User:
     """Update a user's display name, email, or password (requiring current_password for credentials)."""
     changing_email = payload.email is not None and payload.email != user.email
-    changing_password = payload.password is not None and bool(payload.password.strip())
+    changing_password = payload.password is not None and payload.password != ""
 
     if changing_email or changing_password:
         if not payload.current_password or not user.hashed_password:
@@ -157,7 +164,7 @@ def update_user(db: Session, user: User, payload: UserUpdate) -> User:
             raise ConflictError(EMAIL_TAKEN)
         user.email = payload.email
     if changing_password and payload.password is not None:
-        user.hashed_password = hash_password(_validate_password(payload.password.strip()))
+        user.hashed_password = hash_password(_validate_password(payload.password))
         user.token_version += 1
         security_logger.info("security.password_changed user_id=%s", user.id)
     _commit_user(db)
@@ -198,7 +205,7 @@ def request_password_reset(db: Session, settings: Settings, email: str) -> str |
 
 def reset_password(db: Session, settings: Settings, token: str, new_password: str) -> User:
     """Validate single-use reset token, update password hash, and revoke existing sessions."""
-    password = _validate_password(new_password.strip())
+    password = _validate_password(new_password)
     claims = verify_reset_token(token, settings.resolved_secret_key())
     if claims is None:
         raise ValidationAppError("El enlace de recuperación es inválido o ha caducado.")
