@@ -1,17 +1,34 @@
 # Frontend (`unavidamejor`)
 
-Target stack: **React + `shadcn/ui` + CSS**.
+Base Staff Console built with **React 19 + TypeScript + Vite + Tailwind CSS v4 + `shadcn/ui`**, managed with **`pnpm`** (pinned to Node `22.24.0` via `devEngines.runtime` and `.node-version`).
+
+## Local Setup & Commands
+
+```bash
+pnpm --dir frontend install          # Installs packages and downloads managed Node 22.24.0
+pnpm --dir frontend run generate:types  # Regenerates src/api/schema.d.ts from contracts/openapi.json
+pnpm --dir frontend run dev          # Starts Vite dev server at http://localhost:5173
+pnpm --dir frontend run typecheck    # Runs tsc --noEmit
+pnpm --dir frontend run build        # Builds production bundle into frontend/dist/
+```
+
+Or from the repository root: `make setup`, `make dev-sqlite`, or `make db-up && make dev-all`.
+
+### Render Static Site Deploy
+- **Root Directory:** `frontend`
+- **Build Command:** `pnpm install --frozen-lockfile && pnpm build`
+- **Publish Directory:** `dist`
+- **Environment Variable:** `VITE_API_BASE_URL=https://<your-backend>.onrender.com`
+- **Rewrite Rule:** `/*` → `/index.html`
 
 ## API Contract Handoff
 
 The backend exports its OpenAPI 3.1 schema (**53 endpoints**) to `frontend/contracts/openapi.json`.
-Regenerate it from the repository root with:
+Regenerate the contract and TypeScript definitions from the repository root with:
 
 ```bash
-make openapi
+make openapi && make fe-types
 ```
-
-Use `openapi.json` to generate typed TypeScript clients/types (for example with `openapi-typescript`).
 
 ## Integration Notes
 

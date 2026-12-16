@@ -7,32 +7,38 @@ Restaurant management platform with a decoupled FastAPI + PostgreSQL backend and
 ```
 backend/                 FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic (managed with uv)
   app/                   Application modules, core utilities, ORM models, and routers
-  migrations/            Alembic migrations (0001 -> 0002 V3 schema)
+  migrations/            Alembic migrations (0001 -> 0003)
   scripts/               OpenAPI schema exporter
   tests/                 pytest unit, integration, migration, and schema-doc tests
-frontend/                Isolated frontend workspace (React + shadcn/ui + CSS)
+frontend/                Isolated React + TypeScript + shadcn/ui + CSS staff app (managed with pnpm)
   contracts/             Generated openapi.json contract from backend
   legacy/                Original Vanilla JS prototype preserved for reference
 docs/                    Reconciled architecture, decisions (ADR), roadmap, and DBML schema
+scripts/                 Local setup and full-stack dev runner scripts
 docker-compose.yml       Local PostgreSQL 16 service for production parity
 Makefile                 Developer workflow shortcuts
 ```
 
 ## Quick Start
 
-1. Start local PostgreSQL and copy `.env.example` to `.env`:
+1. Build both backend (`uv`) and frontend (`pnpm` + pinned Node 22):
    ```bash
-   cp .env.example .env
-   make db-up
+   ./scripts/setup-local.sh
    ```
-2. Install backend dependencies and run the API:
-   ```bash
-   make install
-   make dev
-   ```
+2. Run both backend (`:8000`) and frontend (`:5173`) locally:
+   - **Quickest (SQLite, no Docker required):**
+     ```bash
+     ./scripts/dev-local.sh --sqlite
+     ```
+   - **Production parity (PostgreSQL 16 via Docker):**
+     ```bash
+     cp .env.example .env
+     make db-up
+     ./scripts/dev-local.sh
+     ```
 3. Run quality gates:
    ```bash
-   make check
+   make check-all
    ```
 
 ## Documentation

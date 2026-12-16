@@ -13,5 +13,7 @@ instance/
 htmlcov/
 node_modules/
 frontend/dist/
+frontend/.env.local
+.pnpm-store/
 app-movil/
 .DS_Store

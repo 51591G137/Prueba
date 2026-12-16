@@ -24,7 +24,7 @@
   - **`P0.2` / `P0.3`:** El usuario actuante se deriva exclusivamente del token/cookie (`get_current_user`); todas las rutas de staff validan pertenencia activa (`users_restaurants_roles.ended_at IS NULL`) y privilegios del rol (`owner`, `manager`, `waiter`, `cook`), con protección anti-escalado en `members` e `invitations`.
   - **Comensales seguros:** Capability tokens firmados (`X-Manage-Token` / `?manage_token=`) para invitados y rutas autenticadas `GET/POST /api/customers/me`, bloqueando enumeración anónima e IDOR.
   - **Defensas perimetrales:** `RateLimiter` acotado (`429` + `Retry-After`), guardia CSRF (`Origin`/`Sec-Fetch-Site`) en peticiones con cookie, límite de cuerpo `1 MiB` (`413`), rechazo de bytes NUL/control y URLs no `http(s)://`, cabeceras HTTP de seguridad (`HSTS` + `/docs` desactivado en producción) y reglas Bandit `S` + Bugbear `B` en `ruff`.
-- **Frontend (`frontend/`):** Espacio desacoplado para la app en **React + `shadcn/ui` + CSS**, integrado contra el contrato OpenAPI 3.1 de `53` rutas exportado en [`frontend/contracts/openapi.json`](../frontend/contracts/openapi.json) (`make openapi`). El prototipo Vanilla JS original se conserva como referencia en `frontend/legacy/`.
+- **Frontend (`frontend/`):** Base operativa de la consola de personal en **React 19 + TypeScript + Vite + `shadcn/ui` + CSS**, gestionada con `pnpm` (Node `22.24.0` fijado en `devEngines.runtime` y `.node-version`) e integrada por CORS contra [`frontend/contracts/openapi.json`](../frontend/contracts/openapi.json) (`src/api/schema.d.ts`). El prototipo Vanilla JS original se conserva intacto en `frontend/legacy/`.
 - **Móvil:** GitHub Actions ([`.github/workflows/build-apk.yml`](../.github/workflows/build-apk.yml)) genera APKs WebView con Capacitor.
 - **Tests y CI (`P0.6`):** Suite `pytest` en `backend/tests/` con verificación de `ruff`, `mypy`, `pytest` (SQLite + PostgreSQL 16) y paridad OpenAPI en [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
@@ -78,7 +78,7 @@ Contrato OpenAPI completo (**53 rutas**): [`frontend/contracts/openapi.json`](..
 
 ## Deuda Técnica y Brechas Conocidas
 
-1. **Frontend React (`[FE]`):** Falta inicializar la aplicación React + `shadcn/ui` + CSS en `frontend/` consumiendo `frontend/contracts/openapi.json` (`53` rutas, incluyendo vistas P1 de barra, cocina, ticket imprimible, equipo e invitaciones).
+1. **Frontend completo (`[FE]`):** `frontend/` ya incluye una consola base funcional para personal (auth, restaurantes, mesas/zonas, barra, cocina KDS, carta/IVA, facturas/ticket imprimible, reservas y equipo/invitaciones) para pruebas locales; falta pulido final de UX y la vista pública `/cliente` en React cuando el equipo FE aborde la versión definitiva.
 2. **Rate limiter en memoria (`[BE]`):** `app/core/ratelimit.py` es por proceso; si en producción se despliega con más de 1 worker de Uvicorn/Gunicorn, debe respaldarse en Redis.
 3. **Cumplimiento VeriFactu (`P2`, antes de 2028):** Falta `fiscal_records` append-only, cadena `SHA-256`, NIF/serie del restaurante y modelo de custodia de certificado (`ADR-006`).
 
