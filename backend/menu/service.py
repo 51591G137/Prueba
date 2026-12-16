@@ -10,6 +10,7 @@ from ..core.extensions import db
 from ..core.queries import get_active
 from ..core.utils import utcnow
 from ..core.validation import bool_field, price_field, text_field
+from .availability import availability, category_ids_by_item
 from ..orders.models import OrderItem
 from ..restaurants.models import Restaurant
 from .models import Item
@@ -17,16 +18,28 @@ from .models import Item
 NAME_TAKEN = "Ya hay un plato con ese nombre en el menú."
 
 
+def items_json(items):
+    """Los platos con su disponibilidad real (activo y no agotado por categorías) y sus categorías."""
+    free, categories = availability(items), category_ids_by_item([item.id for item in items])
+    return [
+        {
+            "id": item.id,
+            "restaurant_id": item.restaurant_id,
+            "name": item.name,
+            "description": item.description,
+            "price": float(item.price),
+            "active": item.active,
+            "available": free[item.id],
+            "necesita_cocina": item.necesita_cocina,
+            "category_ids": categories.get(item.id, []),
+            "archived": item.deleted_at is not None,
+        }
+        for item in items
+    ]
+
+
 def item_json(item):
-    return {
-        "id": item.id,
-        "restaurant_id": item.restaurant_id,
-        "name": item.name,
-        "description": item.description,
-        "price": float(item.price),
-        "active": item.active,
-        "archived": item.deleted_at is not None,
-    }
+    return items_json([item])[0]
 
 
 def get_item(item_id):
@@ -63,6 +76,7 @@ def create_item(restaurant, data):
         description=text_field(data, "description", "La descripción", 300, required=False),
         price=price_field(data),
         active=bool_field(data, "active", "Disponible") if "active" in data else True,
+        necesita_cocina=bool_field(data, "necesita_cocina", "Se prepara en cocina") if "necesita_cocina" in data else True,
     )
     db.session.add(item)
     _commit()
@@ -81,6 +95,8 @@ def update_item(item, data):
         item.price = price_field(data)
     if "active" in data:
         item.active = bool_field(data, "active", "Disponible")
+    if "necesita_cocina" in data:
+        item.necesita_cocina = bool_field(data, "necesita_cocina", "Se prepara en cocina")
     _commit()
     return item
 

@@ -1,5 +1,7 @@
-/* Una mesa: sus comandas con lo que falta por cobrar, el estado de cada plato, y facturar (todo o plato a plato). */
+/* Una mesa: sus comandas con lo que falta por cobrar, el estado de cada plato, y facturar (todo o plato a plato).
+   Cada botón aparece solo si el rol de quien usa la app puede hacer eso (el servidor lo comprueba de nuevo). */
 import { api } from '../core/api.js';
+import { getAccess } from '../core/access.js';
 import { h, listOf, loading, replace } from '../core/dom.js';
 import { euro, formatTime, people } from '../core/format.js';
 import { navigate } from '../core/router.js';
@@ -24,6 +26,12 @@ export async function viewTableDetail({ params, stale }) {
   const base = `#/u/${uid}/r/${rid}/mesa/${tid}`;
   const billBase = `#/u/${uid}/r/${rid}/factura`;
   setScreen('Cargando…', back, loading());
+  const access = await getAccess(uid, rid);
+  if (stale()) return;
+
+  // Editar una comanda: cualquiera si se puede editar todo; las propias, mientras no tengan nada facturado
+  const canEdit = (order) =>
+    access.can('orders.edit_any') || (access.can('orders.edit_own') && order.user_id === Number(uid) && order.lines.every((line) => !line.billed_quantity));
 
   const box = h('div');
   let shown = false;
@@ -79,14 +87,15 @@ export async function viewTableDetail({ params, stale }) {
     });
 
   const billAll = guarded(async () => {
-    const bill = await api.post(`/api/tables/${tid}/bills`, { user_id: uid });
+    const bill = await api.post(`/api/tables/${tid}/bills`, {});
     navigate(`${billBase}/${bill.id}`);
   });
 
-  const lineRow = (line) => {
+  const lineRow = (line, order) => {
     const cancelled = line.status === 'cancelado';
     const paid = !cancelled && line.paid_quantity >= line.quantity;
-    const canLower = !cancelled && line.quantity > line.billed_quantity;
+    // Bajar la cantidad es editar; llegar a 0 es cancelar el plato
+    const canLower = !cancelled && line.quantity > line.billed_quantity && (line.quantity > 1 ? canEdit(order) : access.can('orders.cancel'));
     const summary = billingSummary(line);
     return h(
       'li',
@@ -96,8 +105,8 @@ export async function viewTableDetail({ params, stale }) {
       h(
         'div',
         { class: 'oline-tools' },
-        cancelled
-          ? lineChip('cancelado')
+        cancelled || !access.can('orders.set_status')
+          ? lineChip(line.status)
           : h(
               'select',
               { class: 'compact', 'aria-label': `Estado de ${line.name}`, value: line.status, onchange: setStatus(line) },
@@ -111,21 +120,23 @@ export async function viewTableDetail({ params, stale }) {
 
   const orderRow = (order) => {
     const anyBilled = order.lines.some((line) => line.billed_quantity > 0);
+    const canAdd = canEdit(order);
+    const canCancel = access.can('orders.cancel') && !anyBilled;
     return h(
       'li',
       { class: 'order' },
       h('div', { class: 'order-head' }, h('span', { class: 'time' }, formatTime(order.created_at)), orderChip(order.status)),
-      h('ul', { class: 'olines' }, order.lines.map(lineRow)),
+      h('ul', { class: 'olines' }, order.lines.map((line) => lineRow(line, order))),
       order.requests && h('p', { class: 'muted small' }, `Notas: ${order.requests}`),
       h(
         'div',
         { class: 'order-foot' },
-        h('strong', { class: 'amount' }, euro.format(order.total)),
+        access.kitchenOnly ? h('span') : h('strong', { class: 'amount' }, euro.format(order.total)),
         h(
           'span',
           { class: 'btns' },
-          h('a', { class: 'btn small secondary', href: `${base}/comanda/${order.id}` }, 'Añadir platos'),
-          !anyBilled && h('button', { class: 'btn small danger-outline', type: 'button', onclick: cancelOrder(order) }, 'Cancelar'),
+          canAdd && h('a', { class: 'btn small secondary', href: `${base}/comanda/${order.id}` }, 'Añadir platos'),
+          canCancel && h('button', { class: 'btn small danger-outline', type: 'button', onclick: cancelOrder(order) }, 'Cancelar'),
         ),
       ),
     );
@@ -135,7 +146,8 @@ export async function viewTableDetail({ params, stale }) {
     const unbilledCents = orders
       .flatMap((order) => order.lines.filter((line) => line.status !== 'cancelado'))
       .reduce((sum, line) => sum + Math.round(line.unit_price * 100) * line.unbilled_quantity, 0);
-    const canBill = unbilledCents > 0;
+    const canBill = access.can('bills.issue') && unbilledCents > 0;
+    const sees = (code) => access.can(code);
     replace(
       box,
       h('p', { class: 'summary' }, tableChip(table.status), h('span', { class: 'muted' }, people(table.capacity))),
@@ -144,7 +156,7 @@ export async function viewTableDetail({ params, stale }) {
           'div',
           { class: 'notice info' },
           h('p', null, `Factura pendiente de cobro: ${euro.format(bill.total)}.`),
-          h('a', { class: 'btn', href: `${billBase}/${bill.id}` }, 'Ver factura y cobrar'),
+          h('a', { class: 'btn', href: `${billBase}/${bill.id}` }, sees('bills.pay') ? 'Ver factura y cobrar' : 'Ver factura'),
         ),
       ),
       h('h2', null, 'Comandas'),
@@ -152,11 +164,11 @@ export async function viewTableDetail({ params, stale }) {
       h(
         'div',
         { class: 'actions' },
-        h('a', { class: 'btn', href: `${base}/comanda/nueva` }, 'Nueva comanda'),
-        h('button', { class: 'btn secondary', type: 'button', disabled: !canBill, onclick: billAll }, canBill ? `Facturar todo (${euro.format(unbilledCents / 100)})` : 'Facturar todo'),
-        h('a', { class: 'btn secondary', href: canBill ? `${base}/facturar` : false, 'aria-disabled': canBill ? false : 'true' }, 'Elegir platos para facturar'),
+        sees('orders.create') && h('a', { class: 'btn', href: `${base}/comanda/nueva` }, 'Nueva comanda'),
+        sees('bills.issue') && h('button', { class: 'btn secondary', type: 'button', disabled: !canBill, onclick: billAll }, canBill ? `Facturar todo (${euro.format(unbilledCents / 100)})` : 'Facturar todo'),
+        sees('bills.issue') && h('a', { class: 'btn secondary', href: canBill ? `${base}/facturar` : false, 'aria-disabled': canBill ? false : 'true' }, 'Elegir platos para facturar'),
       ),
-      !canBill && orders.length > 0 && h('p', { class: 'muted small' }, 'Todo lo pedido ya está en una factura. Cobra las facturas pendientes para liberar la mesa.'),
+      sees('bills.issue') && !canBill && orders.length > 0 && h('p', { class: 'muted small' }, 'Todo lo pedido ya está en una factura. Cobra las facturas pendientes para liberar la mesa.'),
     );
   }
 

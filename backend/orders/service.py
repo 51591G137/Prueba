@@ -10,10 +10,10 @@ from ..core.extensions import db
 from ..core.locks import lock_row
 from ..core.utils import iso_utc, line_total, money, utcnow
 from ..core.validation import choice_field, id_field, int_field, text_field
+from ..menu.availability import unavailable_by_category
 from ..menu.models import Item
 from ..restaurants.models import Restaurant
 from ..tables.models import RestaurantTable
-from ..users.service import acting_user
 from .models import CANCELLED, LINE_STATUSES, Order, OrderItem
 
 MAX_QUANTITY = 99
@@ -29,7 +29,7 @@ def derive_status(lines):
     return min((line.status for line in live), key=PROGRESS.index)
 
 
-def line_json(line, amounts):
+def line_json(line, amounts, kitchen=()):
     billed, paid = amounts.get(line.id, (0, 0))
     cancelled = line.status == CANCELLED
     return {
@@ -40,6 +40,7 @@ def line_json(line, amounts):
         "quantity": line.quantity,
         "status": line.status,
         "notes": line.notes,
+        "needs_kitchen": line.item_id in kitchen,
         "billed_quantity": billed,
         "paid_quantity": paid,
         "unbilled_quantity": 0 if cancelled else max(line.quantity - billed, 0),
@@ -50,6 +51,10 @@ def line_json(line, amounts):
 def order_json(order, amounts=None):
     if amounts is None:
         amounts = line_amounts([line.id for line in order.lines])
+    item_ids = {line.item_id for line in order.lines if line.item_id is not None}
+    kitchen = (
+        {i for (i,) in db.session.query(Item.id).filter(Item.id.in_(item_ids), Item.necesita_cocina.is_(True))} if item_ids else set()
+    )
     total = sum(
         (line_total(line.unit_price, line.quantity) for line in order.lines if line.status != CANCELLED), Decimal("0")
     )
@@ -62,7 +67,7 @@ def order_json(order, amounts=None):
         "created_at": iso_utc(order.created_at),
         "requests": order.requests,
         "status": derive_status(order.lines),
-        "lines": [line_json(line, amounts) for line in order.lines],
+        "lines": [line_json(line, amounts, kitchen) for line in order.lines],
         "total": float(total),
     }
 
@@ -122,8 +127,9 @@ def parse_entries(raw, restaurant_id):
     }
     if len(items) != len(wanted):
         raise ApiError("Algún plato ya no existe en el menú de este restaurante.", 404)
+    blocked = unavailable_by_category(list(items))  # en categorías y en ninguna disponible
     for item in items.values():
-        if not item.active:
+        if not item.active or item.id in blocked:
             raise ApiError(f"«{item.name}» no está disponible ahora.", 409)
     return [(items[item_id], quantity, notes) for item_id, (quantity, notes) in wanted.items()]
 
@@ -163,9 +169,8 @@ def _lock_table_of(order):
         lock_row(table)
 
 
-def create_order(table, data):
+def create_order(table, data, user):
     lock_row(table)
-    user = acting_user(data)
     entries = parse_entries(data.get("items"), table.restaurant_id)
     order = Order(
         restaurant_id=table.restaurant_id,
@@ -208,7 +213,7 @@ def apply_line_changes(line, data):
             line.status_updated_at = utcnow()
 
 
-def update_order(order, data):
+def update_order(order, data, user):
     """Cambia las notas de la comanda, sus platos (data['lines'] = [{id, quantity?, status?, notes?}]) y/o añade
     platos nuevos (data['add'] = [{item_id, quantity, notes?}]). Todo o nada."""
     _lock_table_of(order)
@@ -228,7 +233,7 @@ def update_order(order, data):
             raise ApiError("Ese plato no es de esta comanda.", 404)
         apply_line_changes(line, change)
     if data.get("add"):
-        add_lines(order, parse_entries(data["add"], order.restaurant_id), acting_user(data).id)
+        add_lines(order, parse_entries(data["add"], order.restaurant_id), user.id)
     db.session.commit()
     return order
 

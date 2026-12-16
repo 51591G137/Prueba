@@ -1,12 +1,13 @@
 /* Cobros: lista de facturas, métodos de pago, y la pantalla de una factura (cobrar o anular). */
 import { api } from '../core/api.js';
-import { field, fill, h, loading } from '../core/dom.js';
+import { getAccess } from '../core/access.js';
+import { field, fill, h, loading, replace } from '../core/dom.js';
 import { euro, formatDateTime } from '../core/format.js';
 import { navigate } from '../core/router.js';
 import { confirmDialog, guarded, onSubmit, setScreen, toast } from '../core/ui.js';
 import { billChip } from './status.js';
 
-export async function paymentsTab({ uid, rid, box, stale }) {
+export async function paymentsTab({ uid, rid, box, stale, access }) {
   const bills = h('ul', { class: 'list' });
   const methods = h('ul', { class: 'list' });
 
@@ -70,7 +71,7 @@ export async function paymentsTab({ uid, rid, box, stale }) {
             'div',
             { class: 'row' },
             h('strong', { class: 'grow' }, method.name),
-            h('button', { class: 'btn small danger-outline', type: 'button', onclick: removeMethod(method), 'aria-label': `Quitar ${method.name}` }, 'Quitar'),
+            access.can('payments.manage') && h('button', { class: 'btn small danger-outline', type: 'button', onclick: removeMethod(method), 'aria-label': `Quitar ${method.name}` }, 'Quitar'),
           ),
         ),
       'No hay métodos de pago. Añade al menos uno (efectivo, tarjeta, bizum…) para poder cobrar.',
@@ -97,15 +98,21 @@ export async function paymentsTab({ uid, rid, box, stale }) {
     h('button', { class: 'btn', type: 'submit' }, 'Añadir método de pago'),
   );
 
-  box.append(h('h2', null, 'Facturas'), bills, h('h2', null, 'Métodos de pago'), methods, form);
-  await Promise.all([refreshBills(), refreshMethods()]);
+  replace(
+    box,
+    access.can('bills.view_history') && [h('h2', null, 'Facturas'), bills],
+    h('h2', null, 'Métodos de pago'),
+    methods,
+    access.can('payments.manage') && form,
+  );
+  await Promise.all([access.can('bills.view_history') ? refreshBills() : null, refreshMethods()]);
 }
 
 export async function viewBill({ params, stale }) {
   const { uid, rid, bid } = params;
   const paymentsHash = `#/u/${uid}/r/${rid}/cobros`;
   setScreen('Factura', paymentsHash, loading());
-  const [bill, methods] = await Promise.all([api.get(`/api/bills/${bid}`), api.get(`/api/restaurants/${rid}/payment-methods`)]);
+  const [bill, methods, access] = await Promise.all([api.get(`/api/bills/${bid}`), api.get(`/api/restaurants/${rid}/payment-methods`), getAccess(uid, rid)]);
   if (stale()) return;
 
   const pending = bill.status === 'pendiente';
@@ -155,7 +162,9 @@ export async function viewBill({ params, stale }) {
     return;
   }
 
-  const payForm = methods.length
+  const payForm = !access.can('bills.pay')
+    ? h('div', { class: 'notice' }, h('p', null, 'Tu rol no puede cobrar facturas.'))
+    : methods.length
     ? h(
         'form',
         {
@@ -191,7 +200,7 @@ export async function viewBill({ params, stale }) {
       danger: true,
     });
     if (!confirmed) return;
-    await api.post(`/api/bills/${bid}/void`, { user_id: uid });
+    await api.post(`/api/bills/${bid}/void`, {});
     toast('Factura anulada');
     navigate(tableHash, { replace: true });
   });
@@ -201,6 +210,6 @@ export async function viewBill({ params, stale }) {
     back,
     ticket,
     payForm,
-    h('div', { class: 'danger-zone' }, h('button', { class: 'btn danger-outline', type: 'button', onclick: voidBill }, 'Anular factura')),
+    access.can('bills.void') && h('div', { class: 'danger-zone' }, h('button', { class: 'btn danger-outline', type: 'button', onclick: voidBill }, 'Anular factura')),
   );
 }

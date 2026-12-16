@@ -629,6 +629,58 @@ details.archived summary {
   cursor: pointer;
 }
 
+/* ---------- Cocina, horarios, zonas y equipo ---------- */
+
+.kitchen-card {
+  padding: 12px 0;
+}
+
+.kitchen-card .btns {
+  margin-top: 8px;
+}
+
+li.zone-title {
+  padding: 14px 0 6px;
+  border: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.schedule {
+  padding: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+
+.days {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.day input {
+  width: 22px;
+  min-height: 22px;
+}
+
+input[readonly] {
+  background: #f3f1ea;
+}
+
+h2 .chip {
+  margin-left: 8px;
+  vertical-align: middle;
+  font-family: var(--sans);
+}
+
 /* ---------- Factura (ticket) ---------- */
 
 .ticket {

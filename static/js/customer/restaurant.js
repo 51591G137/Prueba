@@ -1,6 +1,6 @@
-/* Un restaurante visto por un cliente: mesas con reserva y menú. */
+/* Un restaurante visto por un cliente: mesas (por zonas) con reserva y la carta de ahora, por secciones. */
 import { api } from '../core/api.js';
-import { empty, fill, h, loading } from '../core/dom.js';
+import { empty, fill, h, loading, replace } from '../core/dom.js';
 import { formatDate, people } from '../core/format.js';
 import { setScreen, tabBar, toast } from '../core/ui.js';
 import { menuList } from '../components/menu-list.js';
@@ -35,6 +35,8 @@ export async function viewRestaurant({ params, stale }) {
 async function tablesTab({ cid, rid, box, stale }) {
   const list = h('ul', { class: 'list' });
   let latest = 0;
+  const zones = await api.get(`/api/restaurants/${rid}/facilities`);
+  if (stale()) return;
 
   async function refresh() {
     if (!when.date.value) {
@@ -55,11 +57,25 @@ async function tablesTab({ cid, rid, box, stale }) {
       if (request === latest) list.removeAttribute('aria-busy');
     }
     if (request !== latest || stale()) return; // llegó tarde: ya se cambió la fecha u hora
+    // Con zonas, las mesas se agrupan bajo el nombre de su zona (y, al final, las que no tienen)
+    const rows = [];
+    if (zones.length) {
+      for (const zone of zones) {
+        const inside = tables.filter((table) => table.facility_id === zone.id);
+        if (inside.length) rows.push({ heading: zone.name }, ...inside);
+      }
+      const loose = tables.filter((table) => !zones.some((zone) => zone.id === table.facility_id));
+      if (loose.length) rows.push({ heading: 'Otras mesas' }, ...loose);
+    } else {
+      rows.push(...tables);
+    }
     fill(
       list,
-      tables,
+      rows,
       (table) =>
-        h(
+        table.heading
+          ? h('li', { class: 'zone-title' }, table.heading)
+          : h(
           'li',
           null,
           h(
@@ -91,8 +107,23 @@ async function tablesTab({ cid, rid, box, stale }) {
   await refresh();
 }
 
+/* La carta de ahora: las categorías que se enseñan a esta hora y sus platos; lo agotado sale marcado. */
 async function menuTab({ rid, box, stale }) {
-  const items = await api.get(`/api/restaurants/${rid}/menu`);
+  const { sections } = await api.get(`/api/restaurants/${rid}/menu/sections`);
   if (stale()) return;
-  box.append(menuList(items, 'Este restaurante aún no ha publicado su menú.'));
+  if (!sections.length) {
+    box.append(menuList([], 'Este restaurante aún no ha publicado su menú.'));
+    return;
+  }
+  replace(
+    box,
+    sections.map((section) =>
+      h(
+        'section',
+        null,
+        section.name && h('h2', null, section.name, !section.available && h('span', { class: 'chip' }, 'No disponible ahora')),
+        menuList(section.items, ''),
+      ),
+    ),
+  );
 }

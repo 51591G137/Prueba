@@ -5,149 +5,17 @@ Desde la raíz del repositorio:
     python tests/test_api.py                    # con una base SQLite temporal
     TEST_DATABASE_URL=postgresql://usuario:clave@host/base_vacia python tests/test_api.py postgres
 (con Postgres la base debe estar VACÍA; además se prueban reservas, facturas y cobros simultáneos)
+Las peticiones del personal llevan la cabecera X-User-Id (ver tests/support.py): sin login, así se dice quién actúa.
 """
-import os
-import sys
-import tempfile
 import threading
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+from sqlalchemy.exc import IntegrityError
 
-from sqlalchemy.exc import IntegrityError  # noqa: E402
-
-from backend import create_app  # noqa: E402
-from backend.access.service import add_member  # noqa: E402
-from backend.core.extensions import db  # noqa: E402
-from backend.models import (Bill, BillItem, Customer, Item, Membership, Order, OrderItem, PaymentMethod,  # noqa: E402
-                            Reservation, Restaurant, RestaurantTable, Role, User)
-from backend.reservations.service import local_now  # noqa: E402
-
-kind = sys.argv[1] if len(sys.argv) > 1 else "sqlite"
-if kind == "sqlite":
-    url = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
-else:
-    url = os.environ["TEST_DATABASE_URL"]
-
-app = create_app({"DATABASE_URL": url})
-c = app.test_client()
-passed = 0
-FUTURE, PAST = "2099-05-01", "2000-01-01"
-
-
-def check(label, cond, extra=""):
-    global passed
-    if not cond:
-        print(f"  FALLO: {label} {extra}")
-        sys.exit(1)
-    passed += 1
-
-
-def post(path, **payload):
-    return c.post(path, json=payload)
-
-
-def patch(path, **payload):
-    return c.patch(path, json=payload)
-
-
-def get(path):
-    return c.get(path)
-
-
-def delete(path):
-    return c.delete(path)
-
-
-def err(resp, status, fragment=""):
-    return resp.status_code == status and fragment in (resp.get_json() or {}).get("error", "")
-
-
-def row(model, ident):
-    """Lee una fila directamente de la base (también las archivadas)."""
-    with app.app_context():
-        obj = db.session.get(model, ident)
-        if obj is not None:
-            db.session.expunge(obj)
-        return obj
-
-
-def count(model, *criteria):
-    with app.app_context():
-        return model.query.filter(*criteria).count()
-
-
-# --- atajos para montar escenarios ---------------------------------------------------------------------------
-_n = [0]
-
-
-def unique(prefix):
-    _n[0] += 1
-    return f"{prefix} {_n[0]}"
-
-
-def new_user(name=None, email=None, password="password123"):
-    _n[0] += 1
-    payload = {
-        "username": name or f"Persona {_n[0]}",
-        "email": email or f"persona{_n[0]}@ejemplo.com",
-        "password": password,
-    }
-    return post("/api/users", **payload).get_json()["id"]
-
-
-def new_restaurant(uid, name=None, **extra):
-    return post(f"/api/users/{uid}/restaurants", name=name or unique("Restaurante"), **extra).get_json()["id"]
-
-
-def new_table(rid, name=None, capacity=4):
-    return post(f"/api/restaurants/{rid}/tables", name=name or unique("Mesa"), capacity=capacity).get_json()["id"]
-
-
-def new_item(rid, name=None, price=2.5, **extra):
-    return post(f"/api/restaurants/{rid}/menu", name=name or unique("Plato"), price=price, **extra).get_json()["id"]
-
-
-def new_method(rid, name="Efectivo"):
-    return post(f"/api/restaurants/{rid}/payment-methods", name=name).get_json()["id"]
-
-
-def new_customer(name=None):
-    return post("/api/customers", name=name or unique("Cliente")).get_json()["id"]
-
-
-def new_world():
-    """Un restaurante completo y aislado: propietario, mesa, dos platos y un método de pago."""
-    w = {"user": new_user()}
-    w["restaurant"] = new_restaurant(w["user"])
-    w["table"] = new_table(w["restaurant"])
-    w["cana"] = new_item(w["restaurant"], "Caña", 2.5)
-    w["paella"] = new_item(w["restaurant"], "Paella", 14)
-    w["method"] = new_method(w["restaurant"])
-    return w
-
-
-def order(w, items, table=None, **extra):
-    """Crea una comanda y devuelve la respuesta. items = [(plato, cantidad)] o [(plato, cantidad, notas)]."""
-    entries = []
-    for entry in items:
-        d = {"item_id": entry[0], "quantity": entry[1]}
-        if len(entry) > 2:
-            d["notes"] = entry[2]
-        entries.append(d)
-    return post(f"/api/tables/{table or w['table']}/orders", user_id=w["user"], items=entries, **extra)
-
-
-def line_ids(order_json):
-    return [line["id"] for line in order_json["lines"]]
-
-
-def table_status(w, table=None):
-    tables = get(f"/api/restaurants/{w['restaurant']}/tables").get_json()
-    return {t["id"]: t["status"] for t in tables}.get(table or w["table"])
-
+from support import *  # noqa: F401,F403  (la app, los atajos y los modelos)
+from support import STATE
+from backend.reservations.service import local_now
 
 print(f"== API v3 sobre {kind}")
 
@@ -159,65 +27,32 @@ for path in ("/", "/restaurante/", "/static/js/restaurant/main.js", "/static/css
 check("ruta API inexistente -> JSON", err(get("/api/nada"), 404, "No encontrado"))
 check("método no permitido -> JSON", delete("/api/users").status_code == 405)
 
-# --- usuarios y autenticación ----------------------------------------------------------------------------------
-check("listar usuarios sin auth -> 401", get("/api/users").status_code == 401)
-check("ver usuario sin auth -> 401", get("/api/users/1").status_code == 401)
-ana = post("/api/users", username="  Ana  ", email="  ANA@Ejemplo.COM ", password="passwordAna123").get_json()
+# --- usuarios ---------------------------------------------------------------------------------------------------
+ana = post("/api/users", username="  Ana  ", email="  ANA@Ejemplo.COM ").get_json()
 check("crear usuario (sin email ni contraseña en la respuesta)", ana == {"id": 1, "username": "Ana"}, ana)
 with app.app_context():
     check("el email se guarda en minúsculas", db.session.get(User, 1).email == "ana@ejemplo.com")
     check("is_active por defecto", db.session.get(User, 1).is_active is True)
-ana_login = post("/api/auth/login", email="ANA@Ejemplo.COM", password="passwordAna123")
-check("login Ana por email (case-insensitive) devuelve token Bearer", ana_login.status_code == 200 and "token" in ana_login.get_json())
-auth_headers = {"Authorization": f"Bearer {ana_login.get_json()['token']}"}
-check("username obligatorio", err(post("/api/users", username="", email="u1@ejemplo.com", password="password123"), 400, "obligatorio"))
-check("username largo", err(post("/api/users", username="x" * 81, email="u2@ejemplo.com", password="password123"), 400, "80"))
-check("email obligatorio", err(post("/api/users", username="SinEmail", password="password123"), 400, "email"))
-check("contraseña obligatoria", err(post("/api/users", username="SinPass", email="sinpass@ejemplo.com"), 400, "obligatorio"))
-check("contraseña corta", err(post("/api/users", username="Corta", email="corta@ejemplo.com", password="123"), 400, "8"))
-check("email duplicado (otra capitalización)", err(post("/api/users", username="Otra", email="ANA@ejemplo.com", password="password123"), 409, "email"))
-check("email no válido", err(post("/api/users", username="Otra", email="sin-arroba", password="password123"), 400, "email"))
-check("dos usuarios con el mismo nombre para mostrar son válidos (ADR-007)",
-      post("/api/users", username="Carlos", email="carlos1@ejemplo.com", password="password123").status_code == 201
-      and post("/api/users", username="Carlos", email="carlos2@ejemplo.com", password="password123").status_code == 201)
+check("username obligatorio", err(post("/api/users", username=""), 400, "obligatorio"))
+check("username largo", err(post("/api/users", username="x" * 81), 400, "80"))
+check("email duplicado (otra capitalización)", err(post("/api/users", username="Otra", email="ANA@ejemplo.com"), 409, "email"))
+check("email no válido", err(post("/api/users", username="Otra", email="sin-arroba"), 400, "email"))
+check("dos usuarios sin email son válidos", post("/api/users", username="Sin email 1").status_code == 201
+      and post("/api/users", username="Sin email 2").status_code == 201)
 check("get usuario", get("/api/users/1").get_json() == ana)
+check("sin decir quién eres no se cambia una cuenta", err(patch("/api/users/1", username="X"), 401, "Indica qué usuario"))
+act(1)
 r = patch("/api/users/1", username="Ana María")
 check("renombrar usuario", r.status_code == 200 and r.get_json()["username"] == "Ana María")
 check("renombrar con nombre vacío", err(patch("/api/users/1", username=" "), 400))
-check("renombrar usuario inexistente", patch("/api/users/999", username="x").status_code == 404)
+check("solo se puede cambiar la propia cuenta", err(patch("/api/users/999", username="x"), 403, "propia cuenta"))
 bea = new_user("Bea", "bea@ejemplo.com")
-check("cambiar email a uno ajeno", err(patch(f"/api/users/{bea}", email="ANA@ejemplo.com"), 409, "email"))
-check("cambiar email a uno libre", patch(f"/api/users/{bea}", email="Bea2@Ejemplo.com").status_code == 200)
+check("la cuenta de otra persona no se toca", err(patch(f"/api/users/{bea}", username="Hackeada"), 403, "propia cuenta"))
+check("un usuario que no existe no puede actuar", err(patch("/api/users/1", as_=9999, username="x"), 401, "no existe"))
+check("la cabecera de usuario debe ser un número", err(patch("/api/users/1", as_="abc", username="x"), 401, "no es válida"))
+check("cambiar email a uno ajeno", err(patch(f"/api/users/{bea}", as_=bea, email="ANA@ejemplo.com"), 409, "email"))
+check("cambiar email a uno libre", patch(f"/api/users/{bea}", as_=bea, email="Bea2@Ejemplo.com").status_code == 200)
 check("listar usuarios", {u["id"] for u in get("/api/users").get_json()} >= {1, bea})
-
-# auth: Bearer header, logout, password reset y revocación tras eliminar cuenta
-check("login contraseña incorrecta -> 401", err(post("/api/auth/login", email="ana@ejemplo.com", password="wrong"), 401, "incorrectos"))
-check("login email inexistente -> 401", err(post("/api/auth/login", email="nadie@ejemplo.com", password="password123"), 401, "incorrectos"))
-c_clean = app.test_client()
-me_bearer = c_clean.get("/api/auth/me", headers=auth_headers)
-check("autenticación por Bearer header", me_bearer.status_code == 200 and me_bearer.get_json()["email"] == "ana@ejemplo.com")
-check("Bearer header inválido -> 401", c_clean.get("/api/auth/me", headers={"Authorization": "Bearer token_falso"}).status_code == 401)
-check("logout web", post("/api/auth/logout").status_code == 200)
-check("tras logout, /api/auth/me -> 401", get("/api/auth/me").status_code == 401)
-
-forgot = post("/api/auth/forgot-password", email="carlos1@ejemplo.com").get_json()
-check("forgot-password no filtra token en respuesta", forgot["ok"] is True and "token" not in forgot)
-with app.app_context():
-    from backend.core.auth import create_reset_token
-    carlos1 = User.query.filter_by(email="carlos1@ejemplo.com").first()
-    reset_token = create_reset_token(carlos1.id)
-check("reset contraseña corta -> 400", err(post("/api/auth/reset-password", token=reset_token, password="short"), 400, "8"))
-check("reset contraseña válido", post("/api/auth/reset-password", token=reset_token, password="newsecret456").status_code == 200)
-check("login con contraseña antigua falla", err(post("/api/auth/login", email="carlos1@ejemplo.com", password="password123"), 401, "incorrectos"))
-c1_login = post("/api/auth/login", email="carlos1@ejemplo.com", password="newsecret456")
-check("login con contraseña nueva funciona", c1_login.status_code == 200)
-c1_headers = {"Authorization": f"Bearer {c1_login.get_json()['token']}"}
-check("reset token inválido -> 400", err(post("/api/auth/reset-password", token="invalido", password="password123"), 400, "inválido"))
-check("eliminar cuenta invalida su Bearer token",
-      delete(f"/api/users/{c1_login.get_json()['user']['id']}").status_code == 200
-      and c_clean.get("/api/auth/me", headers=c1_headers).status_code == 401)
-# volver a iniciar sesión como Ana para el resto de pruebas
-check("re-login Ana", post("/api/auth/login", email="ana@ejemplo.com", password="passwordAna123").status_code == 200)
 
 # --- restaurantes: quien crea, es propietario ------------------------------------------------------------------
 r = post("/api/users/1/restaurants", name="  La Paella  ", address="Calle Mayor 1", phone="600123123")
@@ -230,7 +65,7 @@ with app.app_context():
           and db.session.get(Role, members[0].role_id).code == "owner" and members[0].ended_at is None
           and members[0].assigned_by_user_id == 1)
 check("restaurante sin nombre", err(post("/api/users/1/restaurants", name=""), 400, "obligatorio"))
-check("restaurante de un usuario inexistente", post("/api/users/999/restaurants", name="X").status_code == 404)
+check("solo se crea un restaurante para uno mismo", err(post("/api/users/999/restaurants", name="X"), 403, "propia cuenta"))
 check("zona horaria inexistente", err(post("/api/users/1/restaurants", name="X", timezone="Marte/Olimpo"), 400, "zona horaria"))
 canary = post("/api/users/1/restaurants", name="Canarias", timezone="Atlantic/Canary").get_json()
 check("zona horaria válida", canary["timezone"] == "Atlantic/Canary")
@@ -337,8 +172,8 @@ check("cantidad 0", err(order(w, [(CANA, 0)]), 400, "entre 1 y 99"))
 check("cantidad 100", err(order(w, [(CANA, 100)]), 400, "entre 1 y 99"))
 check("cantidad repetida que supera el máximo", err(order(w, [(CANA, 60), (CANA, 50)]), 400, "máxima"))
 check("plato de otro restaurante", err(order(w, [(other_world_item, 1)]), 404, "ya no existe"))
-check("comanda sin usuario", err(post(f"/api/tables/{T}/orders", items=[{"item_id": CANA, "quantity": 1}]), 400, "usuario"))
-check("comanda de un usuario inexistente", err(post(f"/api/tables/{T}/orders", user_id=9999, items=[{"item_id": CANA, "quantity": 1}]), 404, "no existe"))
+check("comanda sin decir quién eres", err(post(f"/api/tables/{T}/orders", as_=NOBODY, items=[{"item_id": CANA, "quantity": 1}]), 401, "Indica qué usuario"))
+check("comanda de un usuario inexistente", err(post(f"/api/tables/{T}/orders", as_=9999, items=[{"item_id": CANA, "quantity": 1}]), 401, "no existe"))
 check("comanda en mesa inexistente", post("/api/tables/9999/orders", user_id=w["user"], items=[{"item_id": CANA, "quantity": 1}]).status_code == 404)
 
 # cambio de precio: lo ya pedido no cambia; subir la cantidad crea línea nueva al precio actual
@@ -353,7 +188,7 @@ r = patch(f"/api/orders/{o1['id']}", user_id=w["user"], add=[{"item_id": CANA, "
 o1 = r.get_json()
 check("con el mismo precio y todavía 'pedido', se suma a esa línea", len(o1["lines"]) == 3 and o1["lines"][2]["quantity"] == 2)
 check("el total mezcla precios", o1["total"] == 3 * 2.5 + 14 + 2 * 3, o1["total"])
-check("añadir platos pide usuario", err(patch(f"/api/orders/{o1['id']}", add=[{"item_id": CANA, "quantity": 1}]), 400, "usuario"))
+check("añadir platos sin decir quién eres", err(patch(f"/api/orders/{o1['id']}", as_=NOBODY, add=[{"item_id": CANA, "quantity": 1}]), 401))
 
 # estado por plato; el de la comanda se deduce del menos avanzado
 L = line_ids(o1)  # caña 2,50 · paella · caña 3,00
@@ -435,7 +270,7 @@ check("plato inexistente o de otra mesa", err(bill(items=[(99999, 1)]), 409, "no
 check("sin platos elegidos", err(bill(items=[]), 400, "Elige"))
 check("formato de platos no válido", err(post(f"/api/tables/{T}/bills", user_id=w["user"], items=["caña"]), 400))
 check("cantidad 0 en la factura", err(bill(items=[(LC, 0)]), 400, "entre 1 y 99"))
-check("facturar sin usuario", err(post(f"/api/tables/{T}/bills", items=[{"order_item_id": LC, "quantity": 1}]), 400, "usuario"))
+check("facturar sin decir quién eres", err(post(f"/api/tables/{T}/bills", as_=NOBODY, items=[{"order_item_id": LC, "quantity": 1}]), 401))
 B = bill(items=[(LP, 1), (LC, 1)]).get_json()
 check("segunda factura: una línea de comanda se reparte entre facturas", B["total"] == 16.5 and len(B["lines"]) == 2, B)
 o = get(f"/api/orders/{o['id']}").get_json()
@@ -462,9 +297,9 @@ check("sus platos vuelven a estar sin facturar", get(f"/api/orders/{o['id']}").g
 check("la anulada ya no está pendiente", pending_ids() == [B["id"], C["id"]])
 check("anular otra vez", err(post(f"/api/bills/{A['id']}/void", user_id=w["user"]), 409, "ya está anulada"))
 check("cobrar una anulada", err(post(f"/api/bills/{A['id']}/pay", payment_method_id=M), 409, "anulada"))
-check("anular exige usuario", err(post(f"/api/bills/{B['id']}/void"), 400, "usuario"))
+check("anular sin decir quién eres", err(post(f"/api/bills/{B['id']}/void", as_=NOBODY), 401))
 
-other = new_world()
+other = new_world(switch=False)
 check("cobrar con el método de otro restaurante", err(post(f"/api/bills/{B['id']}/pay", payment_method_id=other["method"]), 404, "no existe en este restaurante"))
 check("cobrar sin método", err(post(f"/api/bills/{B['id']}/pay"), 400, "método"))
 archived_method = new_method(R, "Bizum")
@@ -531,7 +366,7 @@ check("excluyendo la reserva que se edita", flags == {T: False, T2: True}, flags
 check("cambiar la hora", patch(f"/api/reservations/{res['id']}", time="20:00").get_json()["time"] == "20:00")
 check("cambiar a una franja ocupada", err(patch(f"/api/reservations/{res['id']}", time="22:00"), 409, "ya está reservada"))
 check("cambiar de mesa", patch(f"/api/reservations/{res['id']}", table_id=T2, time="19:00").get_json()["table_id"] == T2)
-other_world = new_world()
+other_world = new_world(switch=False)
 check("cambiar a una mesa de otro restaurante", err(patch(f"/api/reservations/{res['id']}", table_id=other_world["table"]), 404, "no existe en este restaurante"))
 check("cambiar la fecha", patch(f"/api/reservations/{res['id']}", date="2099-05-02").get_json()["date"] == "2099-05-02")
 r = post(f"/api/reservations/{res['id']}/cancel")
@@ -639,16 +474,16 @@ with app.app_context():
     check("su pertenencia termina", all(m.ended_at is not None for m in Membership.query.filter_by(user_id=uid)))
 check("ya no existe para la app", get(f"/api/users/{uid}").status_code == 404 and uid not in {u["id"] for u in get("/api/users").get_json()})
 check("sus comandas conservan el autor", row(Order, o["id"]).user_id == uid)
-check("el restaurante sigue y lo ve el otro propietario", R in {x["id"] for x in get(f"/api/users/{second}/restaurants").get_json()})
-check("el usuario eliminado no puede crear nada", post(f"/api/users/{uid}/restaurants", name="X").status_code == 404
-      and order(w, [(w["cana"], 1)]).status_code == 404)
-check("no se puede eliminar dos veces", delete(f"/api/users/{uid}").status_code == 404)
+check("el restaurante sigue y lo ve el otro propietario", R in {x["id"] for x in get(f"/api/users/{second}/restaurants", as_=second).get_json()})
+check("el usuario eliminado ya no puede actuar", post(f"/api/users/{uid}/restaurants", name="X").status_code == 401
+      and order(w, [(w["cana"], 1)]).status_code == 401)
+check("no se puede eliminar dos veces", delete(f"/api/users/{uid}").status_code == 401)
 w = new_world()
 delete(f"/api/restaurants/{w['restaurant']}")
 check("con el restaurante archivado ya no bloquea", delete(f"/api/users/{w['user']}").status_code == 200)
 alone = new_user("Sin restaurantes", "sola@ejemplo.com")
-check("una cuenta sin restaurantes se elimina sin más", delete(f"/api/users/{alone}").status_code == 200)
-again = post("/api/users", username="Vuelve", email="sola@ejemplo.com", password="password123")
+check("una cuenta sin restaurantes se elimina sin más", delete(f"/api/users/{alone}", as_=alone).status_code == 200)
+again = post("/api/users", username="Vuelve", email="sola@ejemplo.com")
 check("volver a registrar el mismo email crea una cuenta nueva con ID nuevo", again.status_code == 201 and again.get_json()["id"] != alone)
 linked = new_user("Con perfil", "perfil@ejemplo.com")
 with app.app_context():
@@ -664,7 +499,7 @@ with app.app_context():
         db.session.rollback()
         two_profiles = False
 check("una cuenta solo puede tener un perfil de cliente activo", not two_profiles)
-delete(f"/api/users/{linked}")
+delete(f"/api/users/{linked}", as_=linked)
 check("al eliminar la cuenta se anonimiza su perfil de cliente", row(Customer, profile_id).name == "Cliente eliminado")
 
 # --- pertenencias: una activa por persona y restaurante ---------------------------------------------------------
@@ -734,7 +569,8 @@ if kind != "sqlite":
 
     w = new_world()
     order(w, [(w["cana"], 3)])
-    outcome = run_together([lambda cl: cl.post(f"/api/tables/{w['table']}/bills", json={"user_id": w["user"]}, headers=auth_headers) for _ in range(8)])
+    who = {"X-User-Id": str(w["user"])}
+    outcome = run_together([lambda cl: cl.post(f"/api/tables/{w['table']}/bills", json={}, headers=who) for _ in range(8)])
     check("8 facturas simultáneas de los mismos platos: solo una", outcome == {201: 1, 409: 7}, outcome)
     with app.app_context():
         total_billed = sum(i.quantity for i in BillItem.query.join(Bill, Bill.id == BillItem.bill_id).filter(Bill.table_id == w["table"], Bill.voided_at.is_(None)))
@@ -743,13 +579,14 @@ if kind != "sqlite":
     for _ in range(5):
         w = new_world()
         order(w, [(w["cana"], 1)])
-        b = post(f"/api/tables/{w['table']}/bills", user_id=w["user"]).get_json()["id"]
+        b = post(f"/api/tables/{w['table']}/bills").get_json()["id"]
+        who = {"X-User-Id": str(w["user"])}
         outcome = run_together([
-            lambda cl: cl.post(f"/api/bills/{b}/pay", json={"payment_method_id": w["method"]}, headers=auth_headers),
-            lambda cl: cl.post(f"/api/bills/{b}/void", json={"user_id": w["user"]}, headers=auth_headers),
+            lambda cl: cl.post(f"/api/bills/{b}/pay", json={"payment_method_id": w["method"]}, headers=who),
+            lambda cl: cl.post(f"/api/bills/{b}/void", json={}, headers=who),
         ])
         final = row(Bill, b)
         check("cobrar y anular a la vez: solo una de las dos", outcome == {200: 1, 409: 1}
               and (final.close_datetime is None) != (final.voided_at is None), (outcome, final.close_datetime, final.voided_at))
 
-print(f"OK: {passed} comprobaciones")
+print(f"OK: {STATE['passed']} comprobaciones")

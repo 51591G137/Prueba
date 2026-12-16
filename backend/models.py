@@ -2,7 +2,7 @@
 from .access.models import Invitation, Membership, Privilege, PrivilegeRole, Role  # noqa: F401
 from .billing.models import Bill, BillItem  # noqa: F401
 from .customers.models import Customer  # noqa: F401
-from .menu.models import Category, Item, ItemCategory  # noqa: F401
+from .menu.models import Category, Item, ItemCategory, MenuSchedule  # noqa: F401
 from .orders.models import Order, OrderItem  # noqa: F401
 from .payments.models import PaymentMethod  # noqa: F401
 from .reservations.models import Reservation  # noqa: F401

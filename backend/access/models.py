@@ -14,6 +14,8 @@ class Role(db.Model, Timestamps, SoftDelete):
     name = db.Column(db.String(60), nullable=False)
     description = db.Column(db.String(200))
     all_privileges = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Quien tiene este rol solo ve los platos que pasan por cocina (items.necesita_cocina): el cocinero.
+    kitchen_only = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
 
     __table_args__ = (partial_unique("uq_roles_restaurant_name", "restaurant_id", "name", where="deleted_at IS NULL"),)
 

@@ -104,7 +104,7 @@ export async function viewBillSelect({ params, stale }) {
     {
       onsubmit: onSubmit(async () => {
         const items = [...chosen].filter(([, quantity]) => quantity > 0).map(([order_item_id, quantity]) => ({ order_item_id, quantity }));
-        const bill = await api.post(`/api/tables/${tid}/bills`, { user_id: uid, items });
+        const bill = await api.post(`/api/tables/${tid}/bills`, { items });
         navigate(`#/u/${uid}/r/${rid}/factura/${bill.id}`, { replace: true }); // «Atrás» desde la factura vuelve a la mesa
       }),
     },

@@ -30,8 +30,8 @@ OTHERS = {"auditoria_externa", "alembic_version"}
 V2 = {VERSION_TABLE, "bills", "customers", "items", "orders", "orders_item", "payment_methods", "reservations",
       "restaurants", "tables", "users", "users_restaurants"}
 V3 = {VERSION_TABLE, "bill_items", "bills", "categories", "customers", "facilities", "invitations", "item_categories",
-      "items", "orders", "orders_item", "payment_methods", "privilege_role", "privileges", "reservations", "restaurants",
-      "roles", "tables", "users", "users_restaurants_roles"}
+      "items", "menu_schedules", "orders", "orders_item", "payment_methods", "privilege_role", "privileges", "reservations",
+      "restaurants", "roles", "tables", "users", "users_restaurants_roles"}
 passed = 0
 
 
@@ -92,7 +92,7 @@ with engine.begin() as conn:
 engine.dispose()
 
 # 2) La app arranca sobre esa base (con una revisión '0003' ajena anotada en alembic_version, que antes la tumbaba):
-#    aplica la 0001 y la 0002 y descarta lo antiguo
+#    aplica la 0001, la 0002 y la 0003 y descarta lo antiguo
 app = create_app({"DATABASE_URL": url})
 with app.app_context():
     insp = sa.inspect(db.engine)
@@ -101,7 +101,7 @@ with app.app_context():
     ok({"deleted_at", "email", "is_active"} <= {c["name"] for c in insp.get_columns("users")}, "users tiene las columnas v3")
     ok(scalar("SELECT COUNT(*) FROM users") == 0 and scalar("SELECT COUNT(*) FROM restaurants") == 0, "los datos de prueba antiguos se descartan")
     ok(scalar("SELECT nota FROM auditoria_externa") == "no me borres", "la tabla ajena conserva sus datos")
-    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0002", "versión de esquema 0002 en la tabla de historial propia")
+    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0003", "versión de esquema 0003 en la tabla de historial propia")
     ok(scalar("SELECT version_num FROM alembic_version") == "0003", "la alembic_version ajena ('0003') no se lee ni se cambia")
     check(directory=MIGRATIONS_DIR)  # lanza un error si los modelos y las migraciones no coinciden
     ok(True, "los modelos y las migraciones coinciden (sin cambios pendientes)")
@@ -135,7 +135,8 @@ with app.app_context():
                      ("bills", "tables", "SET NULL"), ("bills", "users", "SET NULL"), ("bill_items", "orders_item", "SET NULL"),
                      ("customers", "users", "SET NULL"), ("tables", "facilities", "SET NULL"),
                      ("tables", "restaurants", None), ("reservations", "tables", None), ("orders_item", "orders", None),
-                     ("bill_items", "bills", None), ("items", "restaurants", None), ("users_restaurants_roles", "roles", None)]:
+                     ("bill_items", "bills", None), ("items", "restaurants", None), ("users_restaurants_roles", "roles", None),
+                     ("menu_schedules", "categories", None)]:
         ok(expected in fks, f"clave foránea {expected}")
     ok(not [f for f in fks if f[2] == "CASCADE" and f[0] not in ("privilege_role", "item_categories")], "CASCADE solo en enlaces puros")
 
@@ -198,6 +199,44 @@ with app.app_context():
     ok(scalar("SELECT nota FROM auditoria_externa") == "no me borres", "la tabla ajena sigue intacta")
     check(directory=MIGRATIONS_DIR)
     ok(True, "sin cambios pendientes tras el upgrade")
+
+# 10) La 0003 CONSERVA los datos (la 0002 fue la última que reinicia): una base en la 0002 con datos pasa a la 0003 sin
+#     perder nada, el cocinero queda como rol «solo cocina» y los horarios de la carta se validan en la base de datos.
+with app.app_context():
+    downgrade(directory=MIGRATIONS_DIR, revision="0002")
+    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0002" and "menu_schedules" not in sa.inspect(db.engine).get_table_names()
+       and "kitchen_only" not in {c["name"] for c in sa.inspect(db.engine).get_columns("roles")}, "downgrade a 0002: sin tabla de horarios ni columna kitchen_only")
+    with db.engine.begin() as conn:
+        for statement in (
+            "INSERT INTO users (username, email) VALUES ('Ana', 'ana@ejemplo.com')",
+            "INSERT INTO restaurants (name) VALUES ('La Paella')",
+            "INSERT INTO tables (restaurant_id, name, capacity) VALUES (1, 'Mesa 1', 4)",
+            "INSERT INTO items (restaurant_id, name, price) VALUES (1, 'Paella', 14)",
+            "INSERT INTO categories (restaurant_id, name) VALUES (1, 'Principales')",
+        ):
+            conn.execute(sa.text(statement))
+    upgrade(directory=MIGRATIONS_DIR)
+    ok(scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0003", "upgrade a la 0003")
+    ok([scalar("SELECT COUNT(*) FROM users"), scalar("SELECT COUNT(*) FROM restaurants"), scalar("SELECT COUNT(*) FROM tables"),
+        scalar("SELECT COUNT(*) FROM items"), scalar("SELECT COUNT(*) FROM categories")] == [1, 1, 1, 1, 1], "los datos siguen ahí tras la 0003")
+    ok(scalar("SELECT name FROM items") == "Paella" and scalar("SELECT email FROM users") == "ana@ejemplo.com", "y con su contenido")
+    ok(scalar("SELECT COUNT(*) FROM roles") == 4 and scalar("SELECT COUNT(*) FROM privilege_role") == 24,
+       f"los roles y privilegios de partida siguen (roles {scalar('SELECT COUNT(*) FROM roles')}, enlaces {scalar('SELECT COUNT(*) FROM privilege_role')})")
+    ok(names("SELECT code FROM roles WHERE kitchen_only ORDER BY id") == ["cook"], "solo el cocinero es «solo cocina»")
+    ok(scalar("SELECT COUNT(*) FROM roles WHERE NOT kitchen_only") == 3, "y los demás roles no")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO menu_schedules (category_id) VALUES (1)"))
+    ok(scalar("SELECT days FROM menu_schedules") == 127 and scalar("SELECT created_at FROM menu_schedules") is not None, "horario por defecto: todos los días")
+    ok(fails("INSERT INTO menu_schedules (category_id, days) VALUES (1, 0)"), "días 0: rechazado")
+    ok(fails("INSERT INTO menu_schedules (category_id, days) VALUES (1, 128)"), "días 128: rechazado")
+    ok(fails("INSERT INTO menu_schedules (category_id, starts_at, ends_at) VALUES (1, '12:00:00', '10:00:00')"), "inicio posterior al fin: rechazado")
+    ok(fails("INSERT INTO menu_schedules (category_id, starts_at, ends_at) VALUES (1, '10:00:00', '10:00:00')"), "inicio igual al fin: rechazado")
+    ok(fails("INSERT INTO menu_schedules (category_id) VALUES (999)"), "categoría que no existe: rechazado")
+    with db.engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO menu_schedules (category_id, days, starts_at) VALUES (1, 31, '08:00:00')"))
+    ok(scalar("SELECT COUNT(*) FROM menu_schedules") == 2, "horarios con solo inicio o solo fin son válidos")
+    check(directory=MIGRATIONS_DIR)
+    ok(True, "sin cambios pendientes tras la 0003")
 
 # 9) Ida y vuelta completa
 with app.app_context():

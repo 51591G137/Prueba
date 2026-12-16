@@ -7,11 +7,11 @@ from ..core.errors import ApiError
 from ..core.extensions import db
 from ..core.queries import active, get_active
 from ..core.utils import utcnow
-from ..core.validation import int_field, text_field
+from ..core.validation import id_field, int_field, text_field
 from ..orders.models import Order, OrderItem
 from ..reservations.service import cancel_future_for_table, count_future_for_table
 from ..restaurants.models import Restaurant
-from .models import RestaurantTable
+from .models import Facility, RestaurantTable
 
 
 def get_table(table_id):
@@ -46,6 +46,7 @@ def table_json(table, occupied):
         "restaurant_id": table.restaurant_id,
         "name": table.name,
         "capacity": table.capacity,
+        "facility_id": table.facility_id,
         "status": "ocupada" if occupied else "libre",
     }
 
@@ -58,11 +59,23 @@ def table_detail_json(table):
     return data
 
 
+def _facility_id(restaurant_id, data):
+    """La zona de la mesa: de este restaurante y sin archivar, o ninguna."""
+    value = data.get("facility_id")
+    if value in (None, ""):
+        return None
+    facility = db.session.get(Facility, id_field(data, "facility_id", "La zona"))
+    if facility is None or facility.deleted_at is not None or facility.restaurant_id != restaurant_id:
+        raise ApiError("Esa zona no existe en este restaurante.", 404)
+    return facility.id
+
+
 def create_table(restaurant, data):
     table = RestaurantTable(
         restaurant_id=restaurant.id,
         name=text_field(data, "name", "El nombre de la mesa", 40),
         capacity=int_field(data, "capacity", "La capacidad", 1, 50),
+        facility_id=_facility_id(restaurant.id, data),
     )
     db.session.add(table)
     db.session.commit()
@@ -74,6 +87,8 @@ def update_table(table, data):
         table.name = text_field(data, "name", "El nombre de la mesa", 40)
     if "capacity" in data:
         table.capacity = int_field(data, "capacity", "La capacidad", 1, 50)
+    if "facility_id" in data:
+        table.facility_id = _facility_id(table.restaurant_id, data)
     db.session.commit()
     return table
 

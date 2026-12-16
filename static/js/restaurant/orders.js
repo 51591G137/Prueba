@@ -76,14 +76,14 @@ async function orderForm({ params, stale }, orderId) {
       null,
       h(
         'div',
-        { class: item.active ? 'pick' : 'pick unavailable' },
+        { class: item.available ? 'pick' : 'pick unavailable' },
         h(
           'div',
           { class: 'info' },
-          h('span', { class: 'dish' }, item.name, !item.active && h('span', { class: 'chip' }, 'Agotado')),
+          h('span', { class: 'dish' }, item.name, !item.available && h('span', { class: 'chip' }, 'Agotado')),
           h('div', { class: 'muted small' }, euro.format(item.price)),
         ),
-        item.active &&
+        item.available &&
           stepper({
             value: 0,
             label: item.name,
@@ -102,9 +102,9 @@ async function orderForm({ params, stale }, orderId) {
       onsubmit: onSubmit(async (data) => {
         const items = [...quantities].filter(([, quantity]) => quantity > 0).map(([item_id, quantity]) => ({ item_id, quantity }));
         if (order) {
-          await api.patch(`/api/orders/${order.id}`, { user_id: uid, requests: data.requests, add: items });
+          await api.patch(`/api/orders/${order.id}`, { requests: data.requests, add: items });
         } else {
-          await api.post(`/api/tables/${tid}/orders`, { user_id: uid, requests: data.requests, items });
+          await api.post(`/api/tables/${tid}/orders`, { requests: data.requests, items });
         }
         toast(order ? 'Comanda actualizada' : 'Comanda creada');
         leave(back);

@@ -29,7 +29,7 @@ export function showError(err) {
 /* Pestañas. Cambiar de pestaña reemplaza la entrada del historial en lugar de añadir otra,
    así «Atrás» sale del restaurante en vez de recorrer las pestañas una a una. */
 export function tabBar(base, tabs, active) {
-  return h(
+  const nav = h(
     'nav',
     { class: 'tabs' },
     tabs.map(([key, label]) =>
@@ -48,6 +48,15 @@ export function tabBar(base, tabs, active) {
       ),
     ),
   );
+  // Con muchas pestañas en un móvil, la activa puede quedar fuera de la vista: se centra dentro de la barra
+  requestAnimationFrame(() => {
+    const current = nav.querySelector('a.active');
+    if (!current) return;
+    const tab = current.getBoundingClientRect();
+    const bar = nav.getBoundingClientRect();
+    nav.scrollLeft += tab.left - bar.left - (bar.width - tab.width) / 2;
+  });
+  return nav;
 }
 
 /* ---------- Avisos y formularios ---------- */

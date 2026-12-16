@@ -14,7 +14,6 @@ from ..core.validation import id_field, int_field
 from ..orders.models import CANCELLED, Order, OrderItem
 from ..payments.models import PaymentMethod
 from ..restaurants.models import Restaurant
-from ..users.service import acting_user
 from .models import Bill, BillItem
 
 PENDING, PAID, VOIDED = "pendiente", "pagada", "anulada"
@@ -180,10 +179,9 @@ def _parse_selection(data, available):
     return selection
 
 
-def issue_bill(table, data):
+def issue_bill(table, data, user):
     """Emite una factura con los platos elegidos de la mesa (por defecto, todo lo que falte por facturar)."""
     lock_row(table)  # dos facturas a la vez de la misma mesa se hacen una detrás de otra
-    user = acting_user(data)
     selection = _parse_selection(data, unbilled_lines(table.id))
     if not selection:
         raise ApiError("No hay nada que facturar en esta mesa.", 409)
@@ -219,13 +217,13 @@ def pay_bill(bill, data):
     return bill
 
 
-def void_bill(bill, data):
+def void_bill(bill, user):
     """Anula una factura pendiente: no se borra (conserva su contenido) y sus platos vuelven a estar sin facturar."""
     lock_row(bill)
     status = bill_status(bill)
     if status != PENDING:
         raise ApiError("Una factura cobrada no se puede anular." if status == PAID else "Esta factura ya está anulada.", 409)
     bill.voided_at = utcnow()
-    bill.voided_by_user_id = acting_user(data).id
+    bill.voided_by_user_id = user.id
     db.session.commit()
     return bill

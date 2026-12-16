@@ -1,7 +1,7 @@
 /* Restaurantes de un usuario: ver los suyos y crear uno nuevo (quien lo crea queda como propietario). */
 import { api } from '../core/api.js';
-import { field, fill, h, loading } from '../core/dom.js';
-import { navigate } from '../core/router.js';
+import { forgetAccess } from '../core/access.js';
+import { field, fill, h, loading, replace } from '../core/dom.js';
 import { guarded, onSubmit, setScreen, toast } from '../core/ui.js';
 
 const TIMEZONES = [
@@ -26,6 +26,43 @@ export async function viewRestaurants({ params, stale }) {
   if (stale()) return;
 
   const list = h('ul', { class: 'list' });
+  const invitations = h('div');
+
+  const answer = (invitation, kind) =>
+    guarded(async () => {
+      await api.post(`/api/invitations/${invitation.id}/${kind}`);
+      toast(kind === 'accept' ? `Ahora trabajas en ${invitation.restaurant}` : 'Invitación rechazada');
+      forgetAccess();
+      await Promise.all([refresh(), refreshInvitations()]);
+    });
+
+  async function refreshInvitations() {
+    const pending = await api.get(`/api/users/${uid}/invitations`);
+    if (stale()) return;
+    replace(
+      invitations,
+      pending.length > 0 && [
+        h('h2', null, 'Invitaciones para ti'),
+        h(
+          'ul',
+          { class: 'list' },
+          pending.map((invitation) =>
+            h(
+              'li',
+              null,
+              h(
+                'div',
+                { class: 'row' },
+                h('div', { class: 'grow' }, h('strong', null, invitation.restaurant), h('div', { class: 'muted small' }, `${invitation.role.name}${invitation.invited_by ? ` · te invita ${invitation.invited_by}` : ''}`)),
+                h('button', { class: 'btn small', type: 'button', onclick: answer(invitation, 'accept'), 'aria-label': `Aceptar la invitación a ${invitation.restaurant}` }, 'Aceptar'),
+                h('button', { class: 'btn small secondary', type: 'button', onclick: answer(invitation, 'decline'), 'aria-label': `Rechazar la invitación a ${invitation.restaurant}` }, 'Rechazar'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   async function refresh() {
     const restaurants = await api.get(`/api/users/${uid}/restaurants`);
@@ -70,27 +107,6 @@ export async function viewRestaurants({ params, stale }) {
     h('button', { class: 'btn', type: 'submit' }, 'Crear restaurante'),
   );
 
-  const userHeader = h(
-    'div',
-    { class: 'row', style: 'margin-bottom: 1rem;' },
-    h('h2', { class: 'grow' }, 'Tus restaurantes'),
-    h('a', { class: 'btn small secondary', href: `#/u/${uid}/editar` }, 'Mi cuenta'),
-    h(
-      'button',
-      {
-        class: 'btn small secondary',
-        type: 'button',
-        onclick: guarded(async () => {
-          localStorage.removeItem('staff_token');
-          await api.post('/api/auth/logout');
-          toast('Sesión cerrada');
-          navigate('#/', { replace: true });
-        }),
-      },
-      'Cerrar sesión',
-    ),
-  );
-
-  setScreen(`Hola, ${user.username}`, null, userHeader, list, form);
-  await refresh();
+  setScreen(`Hola, ${user.username}`, '#/', invitations, h('h2', null, 'Tus restaurantes'), list, form);
+  await Promise.all([refresh(), refreshInvitations()]);
 }
