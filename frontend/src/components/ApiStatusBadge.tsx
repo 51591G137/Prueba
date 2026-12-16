@@ -8,9 +8,9 @@ export function ApiStatusBadge() {
   React.useEffect(() => {
     let cancelled = false;
     api
-      .get<{ ok: boolean }>("/ready")
+      .get<{ status: string; database: string }>("/ready")
       .then((res) => {
-        if (!cancelled) setState(res.ok ? "ok" : "down");
+        if (!cancelled) setState(res.status === "ready" ? "ok" : "down");
       })
       .catch(() => {
         if (!cancelled) setState("down");
