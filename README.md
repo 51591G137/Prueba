@@ -36,10 +36,17 @@ Makefile                 Developer workflow shortcuts
      make db-up
      ./scripts/dev-local.sh
      ```
-3. Run quality gates:
-   ```bash
-   make check-all
-   ```
+## Quality Gates
+
+```bash
+make check-all
+```
+
+## Deploy on Render
+
+Use [`render.yaml`](render.yaml) (Render Blueprint) to provision `unavidamejor-db` (PostgreSQL), `unavidamejor-api` (FastAPI + `uv`), and `unavidamejor-web` (React Static Site + `pnpm`) automatically. Fill in the three cross-service URL variables once the services are created:
+- `PUBLIC_APP_URL` & `CORS_ORIGINS` (e.g. `["https://<your-web>.onrender.com"]`) on `unavidamejor-api`
+- `VITE_API_BASE_URL` (e.g. `https://<your-api>.onrender.com`) on `unavidamejor-web`
 
 ## Documentation
 

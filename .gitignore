@@ -15,5 +15,7 @@ node_modules/
 frontend/dist/
 frontend/.env.local
 .pnpm-store/
+.vite/
+*.tsbuildinfo
 app-movil/
 .DS_Store
