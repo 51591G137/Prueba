@@ -19,6 +19,8 @@ class Reservation(Base):
     customer_id: Mapped[int] = mapped_column(sa.Integer, sa.ForeignKey("customers.id"), nullable=False, index=True)
     date: Mapped[date] = mapped_column(sa.Date, nullable=False)
     time: Mapped[time] = mapped_column(sa.Time, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(sa.Integer, nullable=False, default=90, server_default=sa.text("90"))
+    guests: Mapped[int | None] = mapped_column(sa.Integer, nullable=True)
     status: Mapped[str] = mapped_column(
         sa.String(12), nullable=False, default="confirmada", server_default="confirmada"
     )

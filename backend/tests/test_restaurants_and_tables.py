@@ -66,6 +66,7 @@ def test_restaurant_lifecycle_and_archiving(client: TestClient, db_session: Sess
     res_future = client.post(
         "/api/reservations",
         json={"customer_id": cust["id"], "table_id": table["id"], "date": "2099-05-01", "time": "21:00"},
+        headers={"X-Manage-Token": cust["manage_token"]},
     ).json()
 
     client.post(
@@ -131,10 +132,12 @@ def test_table_crud_status_and_archiving(client: TestClient, db_session: Session
     res_future = client.post(
         "/api/reservations",
         json={"customer_id": cust["id"], "table_id": table["id"], "date": "2099-05-01", "time": "21:00"},
+        headers={"X-Manage-Token": cust["manage_token"]},
     ).json()
     res_past = client.post(
         "/api/reservations",
         json={"customer_id": cust["id"], "table_id": table["id"], "date": "2000-01-01", "time": "21:00"},
+        headers={"X-Manage-Token": cust["manage_token"]},
     ).json()
     assert client.get(f"/api/tables/{table['id']}", headers=h).json()["reservations"] == 1
 

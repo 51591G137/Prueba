@@ -56,6 +56,12 @@ class BillItem(Base):
     )
     item_name: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(sa.Numeric(10, 2, asdecimal=True), nullable=False)
+    tax_rate: Mapped[Decimal] = mapped_column(
+        sa.Numeric(5, 2, asdecimal=True),
+        nullable=False,
+        default=Decimal("10.00"),
+        server_default=sa.text("10.00"),
+    )
     quantity: Mapped[int] = mapped_column(sa.Integer, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True),

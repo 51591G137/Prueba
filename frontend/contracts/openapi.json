@@ -260,6 +260,30 @@
         "title": "CustomerCreate",
         "type": "object"
       },
+      "CustomerCreatedResponse": {
+        "description": "Guest customer creation response including signed self-service manage_token.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "manage_token": {
+            "title": "Manage Token",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "manage_token"
+        ],
+        "title": "CustomerCreatedResponse",
+        "type": "object"
+      },
       "CustomerResponse": {
         "description": "Customer JSON representation.",
         "properties": {
@@ -1058,6 +1082,17 @@
             "title": "Id",
             "type": "integer"
           },
+          "manage_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manage Token"
+          },
           "restaurant": {
             "title": "Restaurant",
             "type": "string"
@@ -1555,6 +1590,18 @@
       "UserUpdate": {
         "description": "Staff profile update payload.",
         "properties": {
+          "current_password": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
+          },
           "email": {
             "anyOf": [
               {
@@ -1783,6 +1830,34 @@
         ]
       }
     },
+    "/api/auth/logout-all": {
+      "post": {
+        "description": "Revoke all active Bearer and cookie sessions for the authenticated user.",
+        "operationId": "logout_all_api_auth_logout_all_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkMessageResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Logout All",
+        "tags": [
+          "auth",
+          "users"
+        ]
+      }
+    },
     "/api/auth/me": {
       "get": {
         "description": "Return the currently authenticated user or 401.",
@@ -1813,7 +1888,7 @@
     },
     "/api/auth/reset-password": {
       "post": {
-        "description": "Reset password using a signed recovery token.",
+        "description": "Reset password using a signed single-use recovery token.",
         "operationId": "reset_password_api_auth_reset_password_post",
         "requestBody": {
           "content": {
@@ -2027,7 +2102,7 @@
     },
     "/api/customers": {
       "get": {
-        "description": "List active customer profiles (public diner endpoint).",
+        "description": "List active customer profiles visible to the authenticated user.",
         "operationId": "list_customers_api_customers_get",
         "responses": {
           "200": {
@@ -2045,13 +2120,18 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Customers",
         "tags": [
           "customers"
         ]
       },
       "post": {
-        "description": "Create a customer profile (public diner endpoint).",
+        "description": "Create a guest customer profile and issue a signed self-service manage_token.",
         "operationId": "create_customer_api_customers_post",
         "requestBody": {
           "content": {
@@ -2062,6 +2142,80 @@
             }
           },
           "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerCreatedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Customer",
+        "tags": [
+          "customers"
+        ]
+      }
+    },
+    "/api/customers/me": {
+      "get": {
+        "description": "Get or lazily create the authenticated user's linked customer profile.",
+        "operationId": "get_my_customer_profile_api_customers_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Customer Profile",
+        "tags": [
+          "customers"
+        ]
+      },
+      "post": {
+        "description": "Get or create the authenticated user's linked customer profile.",
+        "operationId": "create_my_customer_profile_api_customers_me_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CustomerCreate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
         },
         "responses": {
           "201": {
@@ -2085,7 +2239,12 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Create Customer",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create My Customer Profile",
         "tags": [
           "customers"
         ]
@@ -2093,7 +2252,7 @@
     },
     "/api/customers/{customer_id}": {
       "delete": {
-        "description": "Anonymize a customer profile and cancel future reservations (requires auth).",
+        "description": "Anonymize a customer profile (requires customer manage_token or owning user account).",
         "operationId": "delete_customer_api_customers__customer_id__delete",
         "parameters": [
           {
@@ -2103,6 +2262,38 @@
             "schema": {
               "title": "Customer Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2139,7 +2330,7 @@
         ]
       },
       "get": {
-        "description": "Fetch an active customer profile (public diner endpoint).",
+        "description": "Fetch an active customer profile (requires customer manage_token, owner, or managing staff).",
         "operationId": "get_customer_api_customers__customer_id__get",
         "parameters": [
           {
@@ -2149,6 +2340,38 @@
             "schema": {
               "title": "Customer Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2174,6 +2397,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Customer",
         "tags": [
           "customers"
@@ -2182,7 +2410,7 @@
     },
     "/api/customers/{customer_id}/reservations": {
       "get": {
-        "description": "List confirmed reservations for a customer (public diner endpoint).",
+        "description": "List confirmed reservations for a customer (requires manage_token, owner, or staff).",
         "operationId": "list_customer_reservations_api_customers__customer_id__reservations_get",
         "parameters": [
           {
@@ -2208,6 +2436,38 @@
                 }
               ],
               "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2237,6 +2497,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Customer Reservations",
         "tags": [
           "reservations"
@@ -2701,8 +2966,42 @@
     },
     "/api/reservations": {
       "post": {
-        "description": "Create a table reservation (public diner endpoint).",
+        "description": "Create a table reservation (requires customer manage_token, owner account, or staff).",
         "operationId": "create_reservation_api_reservations_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2735,6 +3034,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create Reservation",
         "tags": [
           "reservations"
@@ -2743,7 +3047,7 @@
     },
     "/api/reservations/{reservation_id}": {
       "get": {
-        "description": "Fetch a reservation (public diner endpoint).",
+        "description": "Fetch a reservation (requires reservation/customer manage_token, owner, or staff).",
         "operationId": "get_reservation_api_reservations__reservation_id__get",
         "parameters": [
           {
@@ -2753,6 +3057,38 @@
             "schema": {
               "title": "Reservation Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2778,13 +3114,18 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Reservation",
         "tags": [
           "reservations"
         ]
       },
       "patch": {
-        "description": "Reschedule a reservation (public diner endpoint).",
+        "description": "Reschedule a reservation (requires reservation/customer manage_token, owner, or staff).",
         "operationId": "update_reservation_api_reservations__reservation_id__patch",
         "parameters": [
           {
@@ -2794,6 +3135,38 @@
             "schema": {
               "title": "Reservation Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2829,6 +3202,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Update Reservation",
         "tags": [
           "reservations"
@@ -2837,7 +3215,7 @@
     },
     "/api/reservations/{reservation_id}/cancel": {
       "post": {
-        "description": "Cancel a reservation without deleting the record (public diner endpoint).",
+        "description": "Cancel a reservation without deleting the record.",
         "operationId": "cancel_reservation_api_reservations__reservation_id__cancel_post",
         "parameters": [
           {
@@ -2847,6 +3225,38 @@
             "schema": {
               "title": "Reservation Id",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "manage_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Manage Token"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Manage-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Manage-Token"
             }
           }
         ],
@@ -2872,6 +3282,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Cancel Reservation",
         "tags": [
           "reservations"
@@ -3893,7 +4308,7 @@
     },
     "/api/users": {
       "get": {
-        "description": "List active staff accounts.",
+        "description": "List active staff accounts sharing a restaurant with the authenticated user.",
         "operationId": "list_users_api_users_get",
         "responses": {
           "200": {
@@ -4013,7 +4428,7 @@
         ]
       },
       "get": {
-        "description": "Fetch an active user by ID.",
+        "description": "Fetch an active user by ID (scoped to self or active restaurant co-workers).",
         "operationId": "get_user_api_users__user_id__get",
         "parameters": [
           {

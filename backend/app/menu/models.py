@@ -19,6 +19,12 @@ class Item(Base, Timestamps, SoftDelete):
     name: Mapped[str] = mapped_column(sa.String(120), nullable=False)
     description: Mapped[str | None] = mapped_column(sa.String(300), nullable=True)
     price: Mapped[Decimal] = mapped_column(sa.Numeric(10, 2, asdecimal=True), nullable=False)
+    tax_rate: Mapped[Decimal] = mapped_column(
+        sa.Numeric(5, 2, asdecimal=True),
+        nullable=False,
+        default=Decimal("10.00"),
+        server_default=sa.text("10.00"),
+    )
     necesita_cocina: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True, server_default=sa.true())
     imagen_url: Mapped[str | None] = mapped_column(sa.String(500), nullable=True)
     active: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=True, server_default=sa.true())

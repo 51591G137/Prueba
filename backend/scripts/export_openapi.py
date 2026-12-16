@@ -18,7 +18,7 @@ def build_openapi_json() -> str:
         _env_file=None,
         environment="test",
         database_url="sqlite://",
-        secret_key="openapi-export-secret-key",
+        secret_key="openapi-export-secret-key",  # noqa: S106
         auto_migrate=False,
     )
     application = create_app(settings)

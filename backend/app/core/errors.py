@@ -62,6 +62,28 @@ class ConflictError(AppError):
         super().__init__(message, status_code=409)
 
 
+class PayloadTooLargeError(AppError):
+    """Raised when the request payload exceeds max_request_body_bytes (HTTP 413)."""
+
+    def __init__(
+        self,
+        message: str = "El cuerpo de la petición supera el tamaño máximo permitido.",
+    ) -> None:
+        super().__init__(message, status_code=413)
+
+
+class TooManyRequestsError(AppError):
+    """Raised when a client exceeds a route rate limit (HTTP 429)."""
+
+    def __init__(
+        self,
+        message: str = "Demasiadas peticiones. Inténtalo de nuevo más tarde.",
+        retry_after: int = 60,
+    ) -> None:
+        super().__init__(message, status_code=429)
+        self.retry_after = retry_after
+
+
 class ServiceUnavailableError(AppError):
     """Raised when a required dependency such as the database is unavailable (HTTP 503)."""
 
@@ -88,6 +110,14 @@ def _sanitize_validation_errors(errors: object) -> list[dict[str, object]]:
 
 def register_error_handlers(app: FastAPI) -> None:
     """Attach centralized JSON exception handlers to the FastAPI app."""
+
+    @app.exception_handler(TooManyRequestsError)
+    async def handle_rate_limit_error(_request: Request, exc: TooManyRequestsError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": exc.message},
+            headers={"Retry-After": str(exc.retry_after)},
+        )
 
     @app.exception_handler(AppError)
     async def handle_app_error(_request: Request, exc: AppError) -> JSONResponse:

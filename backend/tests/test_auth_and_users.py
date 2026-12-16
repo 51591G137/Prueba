@@ -101,7 +101,15 @@ def test_login_bearer_cookie_logout_and_password_reset(
     assert forgot.json()["ok"] is True
     assert "token" not in forgot.json()
 
-    reset_token = create_reset_token(ana["id"], app.state.settings.resolved_secret_key())
+    with app.state.session_factory() as s:
+        db_user = s.get(User, ana["id"])
+        assert db_user is not None
+        reset_token = create_reset_token(
+            ana["id"],
+            app.state.settings.resolved_secret_key(),
+            token_version=db_user.token_version,
+            hashed_password=db_user.hashed_password,
+        )
     assert client.post("/api/auth/reset-password", json={"token": reset_token, "password": "short"}).status_code == 400
     assert client.post("/api/auth/reset-password", json={"token": "bad", "password": "newsecret456"}).status_code == 400
     assert (
@@ -139,7 +147,11 @@ def test_user_self_guards_and_account_anonymization(
         == "Ana María"
     )
     assert (
-        client.patch(f"/api/users/{bea['id']}", json={"email": "ANA@ejemplo.com"}, headers=bea_headers).status_code
+        client.patch(
+            f"/api/users/{bea['id']}",
+            json={"email": "ANA@ejemplo.com", "current_password": "password123"},
+            headers=bea_headers,
+        ).status_code
         == 409
     )
 

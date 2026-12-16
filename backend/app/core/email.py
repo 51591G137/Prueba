@@ -55,8 +55,10 @@ def _send_via_brevo(
         },
         method="POST",
     )
+    if not BREVO_API_URL.startswith("https://"):
+        raise ValueError("BREVO_API_URL must use HTTPS")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
             status = int(getattr(resp, "status", 0))
             return 200 <= status < 300
     except urllib.error.HTTPError as exc:

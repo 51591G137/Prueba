@@ -53,6 +53,7 @@ Table users {
   email varchar(254) [unique, note: 'Identificador de acceso. Nulo hasta que haya login (varias filas con email nulo son válidas) y nulo también al anonimizar la cuenta. Guardarlo siempre en minúsculas para que ana@x.com y Ana@x.com no sean dos cuentas.']
   hashed_password varchar(255) [note: 'Nulo hasta que haya login. La API no lo devuelve nunca.']
   is_active boolean [not null, default: true, note: 'false = cuenta deshabilitada: nadie entra con ella.']
+  token_version integer [not null, default: 0, note: 'Incrementado al cerrar todas las sesiones o cambiar contraseña para revocar tokens emitidos.']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [note: 'Cuenta eliminada. Se anonimiza: username pasa a "Usuario eliminado" y email y hashed_password a nulo. La fila se conserva para que las comandas y facturas antiguas sigan teniendo autor, y el email queda libre para volver a registrarse.']
@@ -285,6 +286,7 @@ Table items {
   name varchar(120) [not null]
   description varchar(300)
   price decimal(10,2) [not null, note: '[TUYO] El precio puede cambiar cuando se quiera y eso no afecta a nada anterior: cada línea de comanda (orders_item.unit_price) y de factura (bill_items.unit_price) guarda el precio con el que se pidió o se cobró. Cambiarlo solo afecta a lo que se pida después. Lo mismo vale para el nombre (item_name).']
+  tax_rate decimal(5,2) [not null, default: 10.00, note: 'Porcentaje de IVA/IGIC aplicado al PVP (p. ej. 10.00, 21.00, 4.00, 7.00).']
   necesita_cocina boolean [not null, default: true, note: 'Sin not null ni valor por defecto había tres estados (sí, no, vacío). Sí por defecto; las bebidas se marcan que no. La cocina solo ve las líneas de platos con este valor verdadero.']
   imagen_url varchar(500)
   active boolean [not null, default: true, note: '[CAMBIO] Faltaba en tu versión: sirve para avisar de que un plato no está disponible ahora sin quitarlo. Retirarlo para siempre es deleted_at.']
@@ -332,6 +334,8 @@ Table reservations {
   customer_id integer [not null]
   date date [not null]
   time time [not null]
+  duration_minutes integer [not null, default: 90, note: 'Duración de la reserva en minutos para evitar solapes en la misma mesa.']
+  guests integer [note: 'Número de comensales (validado contra la capacidad de la mesa).']
   status varchar(12) [not null, default: 'confirmada', note: '[CAMBIO] confirmada o cancelada. Una reserva no se borra: cancelarla es información (también para analizar cuántas se cancelan).']
   created_at timestamptz [not null, default: `now()`]
   cancelled_at timestamptz
@@ -372,6 +376,7 @@ Table orders_item {
   user_id integer [note: 'Quién añadió el plato. Nulo permitido, mismo motivo que en orders.']
   item_name varchar(120) [not null, note: 'Copia del nombre del plato al pedirlo.']
   unit_price decimal(10,2) [not null, note: 'Copia del precio al pedirlo.']
+  tax_rate decimal(5,2) [not null, default: 10.00, note: 'Copia del tipo impositivo al pedir el plato.']
   quantity integer [not null]
   status varchar(20) [not null, default: 'pedido', note: '[DECIDIDO] pedido, en_preparacion, listo_para_servir, servido o cancelado.']
   status_updated_at timestamptz [not null, default: `now()`, note: 'Cuándo cambió por última vez, para medir tiempos de cocina. Si se necesita el historial completo de cambios, ver order_item_events en FUTURO.']
@@ -413,6 +418,7 @@ Table bill_items {
   order_item_id integer [note: 'Línea de comanda que se cobra. Nulo permitido: la factura sigue completa aunque esa línea se elimine algún día.']
   item_name varchar(120) [not null, note: 'Copia del nombre, para que la factura sea un documento completo en sí misma.']
   unit_price decimal(10,2) [not null]
+  tax_rate decimal(5,2) [not null, default: 10.00, note: 'Copia del tipo impositivo al facturar.']
   quantity integer [not null, note: 'Cuántas unidades de esa línea entran en esta factura. Puede ser menos que la cantidad de la línea.']
   created_at timestamptz [not null, default: `now()`]
 

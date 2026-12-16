@@ -1,20 +1,23 @@
-"""FastAPI application factory with lifespan migrations, CORS, logging, and health probes."""
+"""FastAPI application factory with lifespan migrations, security headers, CORS, and probes."""
 
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
+from typing import Any
 
 import sqlalchemy as sa
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 import app.models  # noqa: F401
 from app.billing.router import router as billing_router
 from app.core.config import Settings, get_cached_settings
 from app.core.database import create_db_engine, create_session_factory, run_migrations
-from app.core.errors import ServiceUnavailableError, register_error_handlers
+from app.core.errors import PayloadTooLargeError, ServiceUnavailableError, register_error_handlers
 from app.core.logging import configure_logging
+from app.core.ratelimit import RateLimiter
 from app.customers.router import router as customers_router
 from app.menu.router import router as menu_router
 from app.orders.router import router as orders_router
@@ -47,26 +50,69 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=resolved.app_name,
         version=resolved.app_version,
         lifespan=lifespan,
+        docs_url="/docs" if resolved.docs_enabled else None,
+        redoc_url="/redoc" if resolved.docs_enabled else None,
+        openapi_url="/openapi.json" if resolved.docs_enabled else None,
     )
     application.state.settings = resolved
     application.state.engine = engine
     application.state.session_factory = session_factory
+    application.state.rate_limiter = RateLimiter()
 
     application.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Manage-Token", "X-Requested-With"],
     )
 
     @application.middleware("http")
-    async def log_requests(
+    async def security_and_logging_middleware(
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         start = time.perf_counter()
-        response = await call_next(request)
+        max_bytes = resolved.max_request_body_bytes
+        content_length = request.headers.get("content-length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_bytes:
+                    return JSONResponse(
+                        status_code=413,
+                        content={"error": "El cuerpo de la petición supera el tamaño máximo permitido."},
+                    )
+            except ValueError:
+                return JSONResponse(status_code=400, content={"error": "Cabecera Content-Length no válida."})
+
+        received_bytes = 0
+        original_receive = request._receive
+
+        async def limited_receive() -> MutableMapping[str, Any]:
+            nonlocal received_bytes
+            message = await original_receive()
+            body = message.get("body")
+            if isinstance(body, bytes):
+                received_bytes += len(body)
+                if received_bytes > max_bytes:
+                    raise PayloadTooLargeError()
+            return message
+
+        request._receive = limited_receive
+        try:
+            response = await call_next(request)
+        except PayloadTooLargeError as exc:
+            response = JSONResponse(status_code=exc.status_code, content={"error": exc.message})
+
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+        if request.url.path.startswith("/api/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+        if resolved.is_production:
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+
         duration_ms = round((time.perf_counter() - start) * 1000, 2)
         request_logger.info(
             "%s %s -> %s",
@@ -90,7 +136,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {
             "service": resolved.app_name,
             "version": resolved.app_version,
-            "docs": "/docs",
+            "docs": "/docs" if resolved.docs_enabled else "",
             "health": "/health",
         }
 

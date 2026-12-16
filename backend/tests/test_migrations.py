@@ -112,7 +112,7 @@ def test_migrations_full_lifecycle_and_parity(db_url: str) -> None:
 
         assert scalar("SELECT COUNT(*) FROM users") == 0
         assert scalar("SELECT nota FROM auditoria_externa") == "no me borres"
-        assert scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0002"
+        assert scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0003"
         assert scalar("SELECT version_num FROM alembic_version") == "0003"
 
         # Zero pending schema diffs against Base.metadata
@@ -172,6 +172,8 @@ def test_migrations_full_lifecycle_and_parity(db_url: str) -> None:
         cfg = _alembic_cfg(engine)
         with engine.begin() as conn:
             cfg.attributes["connection"] = conn
+            command.downgrade(cfg, "0002")
+            assert conn.execute(sa.text(f"SELECT version_num FROM {VERSION_TABLE}")).scalar() == "0002"
             command.downgrade(cfg, "0001")
             assert set(sa.inspect(conn).get_table_names()) == V2 | OTHERS
             command.upgrade(cfg, "head")

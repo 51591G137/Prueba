@@ -1,5 +1,7 @@
 """Billing endpoints."""
 
+from typing import Annotated
+
 from fastapi import APIRouter, Body, status
 
 from app.access.service import require_privilege
@@ -39,7 +41,7 @@ def issue_bill(
     table_id: int,
     db: DbDep,
     current_user: CurrentUserDep,
-    payload: BillIssueRequest | None = Body(default=None),
+    payload: Annotated[BillIssueRequest | None, Body()] = None,
 ) -> BillResponse:
     """Issue a bill for selected or all unbilled dishes on a table (requires bills.issue)."""
     table = get_table(db, table_id)
@@ -91,7 +93,7 @@ def void_bill(
     bill_id: int,
     db: DbDep,
     current_user: CurrentUserDep,
-    _payload: BillVoidRequest | None = Body(default=None),
+    _payload: Annotated[BillVoidRequest | None, Body()] = None,
 ) -> BillResponse:
     """Void a pending bill (requires bills.void; acting user derived from auth)."""
     bill = service.get_bill(db, bill_id)

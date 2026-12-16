@@ -1,5 +1,8 @@
 name: Construir APKs (restaurante y cliente)
 
+permissions:
+  contents: read
+
 # Se lanza a mano: pestaña Actions -> "Construir APKs" -> Run workflow.
 # Cada APK es solo un "envoltorio" que abre la web de Render, así que NO hace falta
 # volver a construirlos cuando cambies el código de la app: basta con desplegar en Render.
@@ -75,6 +78,9 @@ jobs:
           node - <<'EOF'
           const fs = require('fs');
           const { APP_ID, APP_NAME, BASE_URL, APP_PATH, APP_COLOR } = process.env;
+          if (!BASE_URL.startsWith('https://')) {
+            throw new Error(`BASE_URL must use https://, got: ${BASE_URL}`);
+          }
           const APP_URL = `${BASE_URL.replace(/\/+$/, '')}${APP_PATH}`;
 
           // Pantalla local: se muestra si la web no carga (sin internet o con Render aún

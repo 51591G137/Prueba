@@ -20,3 +20,9 @@ class CustomerResponse(BaseModel):
 
     id: int
     name: str
+
+
+class CustomerCreatedResponse(CustomerResponse):
+    """Guest customer creation response including signed self-service manage_token."""
+
+    manage_token: str

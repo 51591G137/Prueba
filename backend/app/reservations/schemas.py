@@ -40,3 +40,4 @@ class ReservationResponse(BaseModel):
     restaurant: str
     customer_id: int
     customer: str
+    manage_token: str | None = None

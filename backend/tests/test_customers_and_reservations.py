@@ -23,20 +23,25 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
 
     luis = client.post("/api/customers", json={"name": "Luis"}).json()
     marta = client.post("/api/customers", json={"name": "Marta"}).json()
+    luis_h = {"X-Manage-Token": luis["manage_token"]}
+    marta_h = {"X-Manage-Token": marta["manage_token"]}
 
     r1 = client.post(
         "/api/reservations",
         json={"customer_id": luis["id"], "table_id": t1["id"], "date": "2099-05-01", "time": "21:00"},
+        headers=luis_h,
     )
     assert r1.status_code == 201
     res = r1.json()
     assert res["status"] == "confirmada" and res["time"] == "21:00"
+    res_h = {"X-Manage-Token": res["manage_token"]}
 
     # Double booking conflict
     assert (
         client.post(
             "/api/reservations",
             json={"customer_id": marta["id"], "table_id": t1["id"], "date": "2099-05-01", "time": "21:00"},
+            headers=marta_h,
         ).status_code
         == 409
     )
@@ -46,6 +51,7 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
         client.post(
             "/api/reservations",
             json={"customer_id": marta["id"], "table_id": t1["id"], "date": "2099-05-01", "time": "22:00"},
+            headers=marta_h,
         ).status_code
         == 201
     )
@@ -53,6 +59,7 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
         client.post(
             "/api/reservations",
             json={"customer_id": marta["id"], "table_id": t2["id"], "date": "2099-05-01", "time": "21:00"},
+            headers=marta_h,
         ).status_code
         == 201
     )
@@ -72,12 +79,14 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
     assert flags_excl == {t1["id"]: False, t2["id"]: True}
 
     # Reschedule & cancel
-    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "20:00"}).json()["time"] == "20:00"
-    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "22:00"}).status_code == 409
-    cancelled = client.post(f"/api/reservations/{res['id']}/cancel")
+    assert (
+        client.patch(f"/api/reservations/{res['id']}", json={"time": "20:00"}, headers=res_h).json()["time"] == "20:00"
+    )
+    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "22:00"}, headers=res_h).status_code == 409
+    cancelled = client.post(f"/api/reservations/{res['id']}/cancel", headers=res_h)
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelada"
-    assert client.post(f"/api/reservations/{res['id']}/cancel").status_code == 409
-    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "18:00"}).status_code == 409
+    assert client.post(f"/api/reservations/{res['id']}/cancel", headers=res_h).status_code == 409
+    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "18:00"}, headers=res_h).status_code == 409
     assert db_session.get(Reservation, res["id"]).cancelled_at is not None  # type: ignore[union-attr]
 
     # Staff listing requires date
@@ -101,9 +110,9 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
     }
 
     # Customer anonymization & single active profile constraint
-    assert client.delete(f"/api/customers/{marta['id']}", headers=h).status_code == 200
-    assert client.get(f"/api/customers/{marta['id']}").status_code == 404
-    assert client.get(f"/api/customers/{marta['id']}/reservations").status_code == 404
+    assert client.delete(f"/api/customers/{marta['id']}", headers=marta_h).status_code == 200
+    assert client.get(f"/api/customers/{marta['id']}", headers=marta_h).status_code == 404
+    assert client.get(f"/api/customers/{marta['id']}/reservations", headers=marta_h).status_code == 404
 
     db_session.add(Customer(name="P1", user_id=ana["id"]))
     db_session.commit()

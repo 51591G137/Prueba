@@ -49,6 +49,7 @@ class UserUpdate(BaseModel):
     username: RequiredStr | None = Field(default=None, max_length=80)
     email: NormalizedEmail | None = None
     password: str | None = Field(default=None, max_length=128)
+    current_password: str | None = Field(default=None, max_length=128)
 
 
 class UserPublicResponse(BaseModel):
