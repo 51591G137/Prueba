@@ -149,7 +149,7 @@ def test_schema_dbml_matches_sqlalchemy_models() -> None:
     doc_tables, doc_refs = _read_dbml()
 
     assert set(model_tables) == set(doc_tables)
-    assert len(model_tables) == 19
+    assert len(model_tables) == 20
 
     for name in sorted(model_tables):
         m, d = model_tables[name], doc_tables[name]
@@ -159,4 +159,4 @@ def test_schema_dbml_matches_sqlalchemy_models() -> None:
         assert m["unique"] == d["unique"], f"Unique index mismatch in {name}"
 
     assert model_refs == doc_refs
-    assert len(model_refs) == 37
+    assert len(model_refs) == 38

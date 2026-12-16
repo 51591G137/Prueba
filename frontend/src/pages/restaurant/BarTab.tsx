@@ -10,14 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAuth } from "@/context/AuthContext";
 import type { RestaurantWorkspaceContext } from "@/pages/RestaurantLayout";
 import { formatEur } from "@/lib/utils";
 
 export function BarTab() {
   const { restaurant, hasPriv } = useOutletContext<RestaurantWorkspaceContext>();
+  const { user } = useAuth();
   const canOrder = hasPriv("orders.create");
   const canBill = hasPriv("bills.issue");
   const canPay = hasPriv("bills.pay");
+
+  const canEditOrder = (order: OrderResponse) =>
+    hasPriv("orders.edit_any") ||
+    (hasPriv("orders.edit_own") &&
+      order.user_id === user?.id &&
+      order.lines.every((l) => l.billed_quantity === 0));
 
   const [orders, setOrders] = React.useState<OrderResponse[]>([]);
   const [menu, setMenu] = React.useState<ItemResponse[]>([]);
@@ -37,7 +45,7 @@ export function BarTab() {
         api.get<ItemResponse[]>(`/api/restaurants/${restaurant.id}/menu`),
       ]);
       setOrders(barOrders);
-      const activeItems = items.filter((i) => i.active);
+      const activeItems = items.filter((i) => i.available);
       setMenu(activeItems);
       if (!itemId && activeItems.length > 0) setItemId(String(activeItems[0].id));
       if (canPay || hasPriv("payments.manage")) {
@@ -76,6 +84,20 @@ export function BarTab() {
       await load();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudo crear el pedido de barra.");
+    }
+  };
+
+  const appendCartToOrder = async (orderId: number) => {
+    if (cart.length === 0) return;
+    try {
+      await api.patch(`/api/orders/${orderId}`, {
+        add: cart.map(({ item_id, quantity }) => ({ item_id, quantity })),
+      });
+      setCart([]);
+      toast.success(`Platos añadidos a barra #${orderId}.`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudieron añadir los platos.");
     }
   };
 
@@ -219,11 +241,18 @@ export function BarTab() {
                     {order.lines.map((l) => `${l.quantity}× ${l.name}`).join(", ")}
                   </p>
                 </div>
-                {canBill && (
-                  <Button size="sm" onClick={() => void issueBarBill(order.id)}>
-                    Facturar pedido
-                  </Button>
-                )}
+                <div className="flex items-center gap-2">
+                  {cart.length > 0 && canEditOrder(order) && (
+                    <Button size="sm" variant="secondary" onClick={() => void appendCartToOrder(order.id)}>
+                      + Añadir carrito
+                    </Button>
+                  )}
+                  {canBill && (
+                    <Button size="sm" onClick={() => void issueBarBill(order.id)}>
+                      Facturar pedido
+                    </Button>
+                  )}
+                </div>
               </div>
             ))}
           </CardContent>

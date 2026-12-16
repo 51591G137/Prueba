@@ -95,6 +95,7 @@ Table roles {
   name varchar(60) [not null, note: 'Texto para mostrar: Propietario, Encargado, Camarero, Cocinero...']
   description varchar(200)
   all_privileges boolean [not null, default: false, note: 'Verdadero en Propietario: tiene todos los privilegios, también los que se creen en el futuro, sin añadir filas en privilege_role cada vez que aparezca uno.']
+  kitchen_only boolean [not null, default: false, note: 'Verdadero en Cocinero: quien tiene este rol solo ve (y solo puede cambiar) los platos con items.necesita_cocina, en cualquier pantalla de comandas.']
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz [note: 'Solo se archivan roles propios. Los de sistema no se pueden archivar.']
@@ -323,6 +324,15 @@ Table item_categories {
   '''
 }
 
+Table menu_schedules {
+  id integer [pk, increment]
+  category_id integer [not null]
+  days integer [not null, default: 127, note: 'Días de la semana en que rige, como máscara de 7 bits: bit 0 = lunes ... bit 6 = domingo. 127 = todos los días.']
+  starts_at time [note: 'Hora local del restaurante a partir de la cual se enseña (incluida). Vacío = desde el principio del día.']
+  ends_at time [note: 'Hora local del restaurante hasta la que se enseña (excluida). Vacío = hasta el final del día. Posterior a starts_at.']
+  created_at timestamptz [not null, default: `now()`]
+}
+
 
 // ----------------------------------------------------------------------------
 // CLIENTES Y RESERVAS
@@ -459,6 +469,7 @@ Ref: categories.restaurant_id > restaurants.id [delete: no action]
 Ref: items.restaurant_id > restaurants.id [delete: no action]
 Ref: item_categories.category_id > categories.id [delete: cascade]
 Ref: item_categories.item_id > items.id [delete: cascade]
+Ref: menu_schedules.category_id > categories.id [delete: no action]
 
 Ref: reservations.table_id > tables.id [delete: no action]
 Ref: reservations.customer_id > customers.id [delete: no action]

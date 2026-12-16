@@ -6,11 +6,13 @@ from typing import Literal
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
+from app.access.models import Role
 from app.billing.service import line_amounts, open_lines_query
-from app.core.errors import ConflictError, NotFoundError, ValidationAppError
+from app.core.errors import ConflictError, NotFoundError, PermissionDeniedError, ValidationAppError
 from app.core.locks import lock_row
 from app.core.utils import iso_utc, line_total, money, utcnow
 from app.menu.models import Item
+from app.menu.service import unavailable_by_category
 from app.orders.models import CANCELLED, Order, OrderItem
 from app.orders.schemas import (
     KitchenItemResponse,
@@ -42,11 +44,23 @@ def derive_status(lines: list[OrderItem]) -> OrderStatusLiteral:
     return status  # type: ignore[return-value]
 
 
-def line_response(line: OrderItem, amounts: dict[int, tuple[int, int]]) -> OrderLineResponse:
+def _kitchen_item_ids(db: Session, lines: list[OrderItem]) -> set[int]:
+    item_ids = {line.item_id for line in lines if line.item_id is not None}
+    if not item_ids:
+        return set()
+    return set(db.scalars(sa.select(Item.id).where(Item.id.in_(list(item_ids)), Item.necesita_cocina.is_(True))))
+
+
+def line_response(
+    line: OrderItem,
+    amounts: dict[int, tuple[int, int]],
+    kitchen_ids: set[int] | None = None,
+) -> OrderLineResponse:
     """Build OrderLineResponse schema."""
     billed, paid = amounts.get(line.id, (0, 0))
     cancelled = line.status == CANCELLED
     status: LineStatusLiteral = line.status  # type: ignore[assignment]
+    needs_kitchen = line.item_id in kitchen_ids if (kitchen_ids is not None and line.item_id is not None) else True
     return OrderLineResponse(
         id=line.id,
         item_id=line.item_id,
@@ -56,6 +70,7 @@ def line_response(line: OrderItem, amounts: dict[int, tuple[int, int]]) -> Order
         quantity=line.quantity,
         status=status,
         notes=line.notes,
+        needs_kitchen=needs_kitchen,
         billed_quantity=billed,
         paid_quantity=paid,
         unbilled_quantity=0 if cancelled else max(line.quantity - billed, 0),
@@ -67,10 +82,13 @@ def order_response(
     db: Session,
     order: Order,
     amounts: dict[int, tuple[int, int]] | None = None,
+    kitchen_ids: set[int] | None = None,
 ) -> OrderResponse:
     """Build OrderResponse schema with exact Decimal total."""
     if amounts is None:
         amounts = line_amounts(db, [line.id for line in order.lines])
+    if kitchen_ids is None:
+        kitchen_ids = _kitchen_item_ids(db, order.lines)
     total = sum(
         (line_total(line.unit_price, line.quantity) for line in order.lines if line.status != CANCELLED),
         Decimal("0.00"),
@@ -84,9 +102,41 @@ def order_response(
         created_at=iso_utc(order.created_at),
         requests=order.requests,
         status=derive_status(order.lines),
-        lines=[line_response(line, amounts) for line in order.lines],
+        lines=[line_response(line, amounts, kitchen_ids) for line in order.lines],
         total=money(total),
     )
+
+
+def scope_orders_for_role(role: Role, orders: list[OrderResponse]) -> list[OrderResponse]:
+    """Restrict kitchen_only roles to kitchen-prepared lines and recompute Decimal total."""
+    if not role.kitchen_only:
+        return orders
+    scoped: list[OrderResponse] = []
+    for order in orders:
+        lines = [line for line in order.lines if line.needs_kitchen]
+        if not lines:
+            continue
+        total = sum(
+            (Decimal(str(line.subtotal)) for line in lines if line.status != CANCELLED),
+            Decimal("0.00"),
+        )
+        scoped.append(order.model_copy(update={"lines": lines, "total": money(total)}))
+    return scoped
+
+
+def order_has_any_billed_lines(db: Session, order: Order) -> bool:
+    """Return True if any line of the order already has billed units."""
+    amounts = line_amounts(db, [line.id for line in order.lines])
+    return any(billed > 0 for billed, _paid in amounts.values())
+
+
+def assert_kitchen_only_lines(db: Session, role: Role, lines: list[OrderItem]) -> None:
+    """Ensure kitchen_only roles only mutate lines for dishes prepared in kitchen."""
+    if not role.kitchen_only or not lines:
+        return
+    kitchen_ids = _kitchen_item_ids(db, lines)
+    if any(line.item_id not in kitchen_ids for line in lines):
+        raise PermissionDeniedError("Solo puedes cambiar los platos que pasan por cocina.")
 
 
 def get_order(db: Session, order_id: int) -> Order:
@@ -119,8 +169,10 @@ def open_orders(db: Session, table_id: int) -> list[OrderResponse]:
         )
     )
     orders = list(db.scalars(sa.select(Order).where(Order.id.in_(order_ids)).order_by(Order.id))) if order_ids else []
-    amounts = line_amounts(db, [line.id for order in orders for line in order.lines])
-    return [order_response(db, order, amounts) for order in orders]
+    all_lines = [line for order in orders for line in order.lines]
+    amounts = line_amounts(db, [line.id for line in all_lines])
+    kitchen_ids = _kitchen_item_ids(db, all_lines)
+    return [order_response(db, order, amounts, kitchen_ids) for order in orders]
 
 
 def open_bar_orders(db: Session, restaurant_id: int) -> list[OrderResponse]:
@@ -135,8 +187,10 @@ def open_bar_orders(db: Session, restaurant_id: int) -> list[OrderResponse]:
         )
     )
     orders = list(db.scalars(sa.select(Order).where(Order.id.in_(order_ids)).order_by(Order.id))) if order_ids else []
-    amounts = line_amounts(db, [line.id for order in orders for line in order.lines])
-    return [order_response(db, order, amounts) for order in orders]
+    all_lines = [line for order in orders for line in order.lines]
+    amounts = line_amounts(db, [line.id for line in all_lines])
+    kitchen_ids = _kitchen_item_ids(db, all_lines)
+    return [order_response(db, order, amounts, kitchen_ids) for order in orders]
 
 
 def kitchen_queue(
@@ -145,8 +199,11 @@ def kitchen_queue(
     *,
     station: Literal["cocina", "barra", "todos"] = "cocina",
     status: LineStatusLiteral | None = None,
+    kitchen_only: bool = False,
 ) -> list[KitchenItemResponse]:
     """Return active kitchen/bar order lines ordered oldest first (P1.4)."""
+    if kitchen_only and station == "barra":
+        return []
     necesita_col = sa.func.coalesce(Item.necesita_cocina, sa.true())
     stmt = (
         sa.select(OrderItem, Order, RestaurantTable.name, necesita_col)
@@ -160,7 +217,7 @@ def kitchen_queue(
     else:
         stmt = stmt.where(OrderItem.status.in_(ACTIVE_PREP_STATUSES))
 
-    if station == "cocina":
+    if kitchen_only or station == "cocina":
         stmt = stmt.where(necesita_col.is_(True))
     elif station == "barra":
         stmt = stmt.where(necesita_col.is_(False))
@@ -217,8 +274,9 @@ def parse_entries(
     }
     if len(items) != len(wanted_qty):
         raise NotFoundError("Algún plato ya no existe en el menú de este restaurante.")
+    blocked = unavailable_by_category(db, list(items))
     for item in items.values():
-        if not item.active:
+        if not item.active or item.id in blocked:
             raise ConflictError(f"«{item.name}» no está disponible ahora.")
     return [(items[iid], qty, wanted_notes[iid]) for iid, qty in wanted_qty.items()]
 

@@ -30,18 +30,30 @@ def get_facility(db: Session, facility_id: int) -> Facility:
 
 
 def list_facilities(db: Session, restaurant_id: int) -> list[Facility]:
-    """List active facilities for a restaurant ordered by ID."""
+    """List active facilities for a restaurant ordered alphabetically by name."""
     return list(
         db.scalars(
             sa.select(Facility)
             .where(Facility.restaurant_id == restaurant_id, Facility.deleted_at.is_(None))
-            .order_by(Facility.id)
+            .order_by(Facility.name, Facility.id)
         )
     )
 
 
+def _check_facility_name_free(
+    db: Session,
+    restaurant_id: int,
+    name: str,
+    exclude_id: int | None = None,
+) -> None:
+    for other in list_facilities(db, restaurant_id):
+        if other.id != exclude_id and other.name.casefold() == name.casefold():
+            raise ConflictError("Ya hay una zona con ese nombre.")
+
+
 def create_facility(db: Session, restaurant: Restaurant, payload: FacilityCreate) -> Facility:
     """Create a restaurant zone/facility."""
+    _check_facility_name_free(db, restaurant.id, payload.name)
     facility = Facility(
         restaurant_id=restaurant.id,
         name=payload.name,
@@ -57,6 +69,7 @@ def update_facility(db: Session, facility: Facility, payload: FacilityUpdate) ->
     """Update a restaurant zone/facility."""
     fields = payload.model_fields_set
     if "name" in fields and payload.name is not None:
+        _check_facility_name_free(db, facility.restaurant_id, payload.name, exclude_id=facility.id)
         facility.name = payload.name
     if "location_type" in fields:
         facility.location_type = payload.location_type

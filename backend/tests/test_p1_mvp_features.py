@@ -25,8 +25,12 @@ def test_p17_team_roles_members_and_invitations_flow(
 
     my_acc = client.get(f"/api/restaurants/{rid}/my-access", headers=owner_h).json()
     assert my_acc["role_code"] == "owner"
+    assert my_acc["all_privileges"] is True and my_acc["kitchen_only"] is False
     assert "restaurant.manage" in my_acc["privileges"]
-    assert len(client.get(f"/api/restaurants/{rid}/roles", headers=owner_h).json()) == 4
+    roles_owner = client.get(f"/api/restaurants/{rid}/roles", headers=owner_h).json()
+    assert len(roles_owner) == 4
+    assert all(r["grantable"] is True for r in roles_owner)
+    assert next(r for r in roles_owner if r["code"] == "cook")["kitchen_only"] is True
 
     # Capture raw invitation token from email
     sent_emails: list[str] = []
@@ -51,16 +55,73 @@ def test_p17_team_roles_members_and_invitations_flow(
     db_inv = db_session.get(Invitation, inv["id"])
     assert db_inv is not None and len(db_inv.token_hash) == 64 and db_inv.token_hash != raw_token
 
+    # Recipient sees pending invitation in inbox & public token preview works
+    assert client.get(f"/api/users/{staff['id']}/invitations", headers=owner_h).status_code == 403
+    inbox = client.get(f"/api/users/{staff['id']}/invitations", headers=staff_h).json()
+    assert len(inbox) == 1 and inbox[0]["restaurant_name"] == "Equipo" and inbox[0]["invited_by"] == "Owner"
+    preview = client.get(f"/api/invitations/by-token/{raw_token}").json()
+    assert preview["restaurant_name"] == "Equipo" and preview["role_code"] == "manager"
+    assert client.get("/api/invitations/by-token/unknown-token").status_code == 404
+
     # Wrong user cannot accept another email's invitation
     other = register_user(client, "Other", "other@team.com")
     other_h = auth_headers(client, "other@team.com")
     assert client.post("/api/invitations/accept", json={"token": raw_token}, headers=other_h).status_code == 403
     _ = other
 
-    # Staff accepts invitation -> becomes manager
+    # Staff accepts invitation -> becomes manager; inbox clears; roles/members reflect grantable/editable
     accepted = client.post("/api/invitations/accept", json={"token": raw_token}, headers=staff_h)
     assert accepted.status_code == 200 and accepted.json()["role_code"] == "manager"
-    assert len(client.get(f"/api/restaurants/{rid}/members", headers=owner_h).json()) == 2
+    assert client.get(f"/api/users/{staff['id']}/invitations", headers=staff_h).json() == []
+    members_mgr = client.get(f"/api/restaurants/{rid}/members", headers=staff_h).json()
+    assert len(members_mgr) == 2
+    by_uid = {m["user_id"]: m for m in members_mgr}
+    assert by_uid[owner["id"]]["editable"] is False and by_uid[staff["id"]]["is_you"] is True
+    roles_mgr = {r["code"]: r["grantable"] for r in client.get(f"/api/restaurants/{rid}/roles", headers=staff_h).json()}
+    assert roles_mgr == {"owner": False, "manager": True, "waiter": True, "cook": True}
+
+    # Inviter demotion invalidation: manager invites a second manager, owner demotes inviter -> invite auto-revoked on accept
+    with patch("app.access.service.send_email", side_effect=capture):
+        inv_demote = client.post(
+            f"/api/restaurants/{rid}/invitations",
+            json={"email": "other@team.com", "role_code": "manager"},
+            headers=staff_h,
+        ).json()
+    client.patch(
+        f"/api/restaurants/{rid}/members/{staff['id']}",
+        json={"role_code": "waiter"},
+        headers=owner_h,
+    )
+    assert client.post(f"/api/invitations/{inv_demote['id']}/accept", headers=other_h).status_code == 409
+    db_session.expire_all()
+    assert db_session.get(Invitation, inv_demote["id"]).status == "revocada"  # type: ignore[union-attr]
+
+    # Decline flow (by ID and by token) + re-invite after decline
+    with patch("app.access.service.send_email", side_effect=capture):
+        inv_dec = client.post(
+            f"/api/restaurants/{rid}/invitations",
+            json={"email": "other@team.com", "role_code": "cook"},
+            headers=owner_h,
+        ).json()
+    declined = client.post(f"/api/invitations/{inv_dec['id']}/decline", headers=other_h)
+    assert declined.status_code == 200 and declined.json()["status"] == "rechazada"
+    assert client.post(f"/api/invitations/{inv_dec['id']}/decline", headers=other_h).status_code == 409
+    with patch("app.access.service.send_email", side_effect=capture):
+        inv_dec2 = client.post(
+            f"/api/restaurants/{rid}/invitations",
+            json={"email": "other@team.com", "role_code": "cook"},
+            headers=owner_h,
+        )
+    assert inv_dec2.status_code == 201
+    tok_dec2 = sent_emails[-1].split("token=")[-1].strip()
+    assert client.post("/api/invitations/decline", json={"token": tok_dec2}, headers=other_h).status_code == 200
+
+    # Restore staff to manager for remaining non-escalation assertions
+    client.patch(
+        f"/api/restaurants/{rid}/members/{staff['id']}",
+        json={"role_code": "manager"},
+        headers=owner_h,
+    )
 
     # Non-escalation: manager cannot promote self to owner or demote owner
     assert (
@@ -118,19 +179,34 @@ def test_categories_facilities_bar_iva_kitchen_and_receipt(client: TestClient) -
     rest = client.post(f"/api/users/{owner['id']}/restaurants", json={"name": "Bar Sol"}, headers=h).json()
     rid = rest["id"]
 
-    # Facilities & table assignment
+    # Facilities & table assignment (duplicate name 409 + alphabetical order)
     terrace = client.post(
         f"/api/restaurants/{rid}/facilities",
         json={"name": "Terraza", "location_type": "exterior"},
         headers=h,
     ).json()
+    assert (
+        client.post(
+            f"/api/restaurants/{rid}/facilities",
+            json={"name": "TERRAZA"},
+            headers=h,
+        ).status_code
+        == 409
+    )
+    sala = client.post(
+        f"/api/restaurants/{rid}/facilities",
+        json={"name": "Sala"},
+        headers=h,
+    ).json()
+    assert [f["name"] for f in client.get(f"/api/restaurants/{rid}/facilities").json()] == ["Sala", "Terraza"]
+    assert client.patch(f"/api/facilities/{sala['id']}", json={"name": "terraza"}, headers=h).status_code == 409
     table = client.post(
         f"/api/restaurants/{rid}/tables",
         json={"name": "T1", "capacity": 4, "facility_id": terrace["id"]},
         headers=h,
     ).json()
     assert table["facility_id"] == terrace["id"]
-    assert len(client.get(f"/api/restaurants/{rid}/facilities").json()) == 1
+    assert len(client.get(f"/api/restaurants/{rid}/facilities").json()) == 2
     assert client.delete(f"/api/facilities/{terrace['id']}", headers=h).status_code == 200
 
     # Categories & menu items with distinct IVA rates and necesita_cocina flags

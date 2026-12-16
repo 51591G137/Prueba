@@ -4,6 +4,24 @@ Historial en orden cronológico inverso. Entradas breves: Contexto · Opciones �
 
 ---
 
+## ADR-012: Portado funcional desde `main` (migración `0004`: horarios de carta, `kitchen_only`, bandeja de invitaciones) y app React `/cliente`
+
+- **Fecha:** 2026-12-16
+- **Estado:** Aceptada
+- **Contexto:** Tras divergir `dev-auth-v3`, la rama `main` incorporó mejoras funcionales sobre el prototipo anterior: visibilidad de carta por horarios y días (`menu_schedules`), ciclo de vida completo de categorías (restauración, disponibilidad efectiva y bloqueo al pedir agotados), acotación `kitchen_only` para `cook`, autorización granular por acción en comandas, bandeja/rechazo de invitaciones y la app de comensales `/cliente`. Se requería portar todas estas capacidades de forma nativa a FastAPI + SQLAlchemy 2.0 + React 19 sin comprometer el endurecimiento de seguridad de `ADR-011`.
+- **Opciones:**
+  1. Replicar exactamente el comportamiento de `main`, devolviendo el token en `POST /api/restaurants/{id}/invitations`, añadiendo el endpoint dev-only `POST /api/restaurants/{id}/team` y manteniendo `/cliente` en Vanilla JS.
+  2. Portar todas las reglas de negocio nativamente en la arquitectura `dev-auth-v3` (migración `0004_kitchen_only_and_menu_schedules`), preservando la no exposición de tokens en HTTP JSON mediante bandeja in-app (`GET /api/users/{id}/invitations`), omitiendo el bypass de desarrollo `/team` y construyendo `/cliente` en React 19 + `shadcn/ui` con `X-Manage-Token` y `/api/customers/me`.
+- **Decisión:** Adoptar la opción 2:
+  - **Migración `0004_kitchen_only_and_menu_schedules`:** Añadir `roles.kitchen_only` (`cook=true`) y la tabla `menu_schedules` (`days` máscara de 7 bits, `starts_at`, `ends_at`), manteniendo compatibilidad SQLite y PostgreSQL.
+  - **Seguridad preservada (`ADR-011`):** `POST /api/restaurants/{id}/invitations` sigue sin devolver el token en JSON; se añaden `GET /api/users/{id}/invitations`, `GET /api/invitations/by-token/{token}` y rutas de aceptación/rechazo por ID o token con validación de que el invitador siga autorizado. No se porta el bypass dev-only `/team`.
+  - **App de clientes `/cliente` en React:** Implementar `CustomerHomePage` (`/cliente`) y `CustomerRestaurantPage` (`/cliente/r/:restaurantId`) en `frontend/src/pages/CustomerApp.tsx` con perfiles de invitado (`X-Manage-Token`) o cuenta autenticada (`/api/customers/me`), reservas con zonas/solapes y carta filtrada por horario (`GET /api/restaurants/{id}/menu/sections`).
+- **Consecuencias:**
+  - `+` Paridad funcional completa con `main` más seguridad `ADR-011` intacta y frontend unificado en React + `shadcn/ui`.
+  - `!` Las instancias de PostgreSQL en Render que hayan ejecutado la migración `0003` divergente de `main` requieren un reseteo único del esquema antes de aplicar `0001` → `0004`.
+
+---
+
 ## ADR-011: Endurecimiento integral de seguridad y cierre de funcionalidades backend P1 (migración `0003`)
 
 - **Fecha:** 2026-12-16

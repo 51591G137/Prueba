@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useOutletContext } from "react-router-dom";
-import { Plus, Receipt, Trash2, Users } from "lucide-react";
+import { Pencil, Plus, Receipt, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api/client";
 import type {
@@ -19,6 +19,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useAuth } from "@/context/AuthContext";
 import type { RestaurantWorkspaceContext } from "@/pages/RestaurantLayout";
 import { formatEur } from "@/lib/utils";
 
@@ -29,14 +30,21 @@ const STATUS_NEXT: Record<string, { label: string; next: string } | undefined> =
 };
 
 export function TablesOrdersTab() {
-  const { restaurant, hasPriv } = useOutletContext<RestaurantWorkspaceContext>();
+  const { restaurant, access, hasPriv } = useOutletContext<RestaurantWorkspaceContext>();
+  const { user } = useAuth();
   const canManageTables = hasPriv("tables.manage");
   const canOrder = hasPriv("orders.create");
   const canSetStatus = hasPriv("orders.set_status");
   const canCancel = hasPriv("orders.cancel");
-  const canBill = hasPriv("bills.issue");
-  const canPay = hasPriv("bills.pay");
-  const canVoid = hasPriv("bills.void");
+  const canBill = !access.kitchen_only && hasPriv("bills.issue");
+  const canPay = !access.kitchen_only && hasPriv("bills.pay");
+  const canVoid = !access.kitchen_only && hasPriv("bills.void");
+
+  const canEditOrder = (order: OrderResponse) =>
+    hasPriv("orders.edit_any") ||
+    (hasPriv("orders.edit_own") &&
+      order.user_id === user?.id &&
+      order.lines.every((l) => l.billed_quantity === 0));
 
   const [facilities, setFacilities] = React.useState<FacilityResponse[]>([]);
   const [tables, setTables] = React.useState<TableResponse[]>([]);
@@ -49,9 +57,16 @@ export function TablesOrdersTab() {
   const [pendingBills, setPendingBills] = React.useState<BillResponse[]>([]);
   const [receiptBillId, setReceiptBillId] = React.useState<number | null>(null);
 
-  // Create facility / table modals
+  // Create / edit facility & table modals
   const [facName, setFacName] = React.useState("");
+  const [facModalOpen, setFacModalOpen] = React.useState(false);
+  const [editingFac, setEditingFac] = React.useState<FacilityResponse | null>(null);
+  const [efName, setEfName] = React.useState("");
+  const [efType, setEfType] = React.useState("");
+  const [efDesc, setEfDesc] = React.useState("");
+
   const [tableModalOpen, setTableModalOpen] = React.useState(false);
+  const [editingTable, setEditingTable] = React.useState<TableDetailResponse | null>(null);
   const [tName, setTName] = React.useState("");
   const [tCap, setTCap] = React.useState("4");
   const [tFacId, setTFacId] = React.useState("");
@@ -76,7 +91,7 @@ export function TablesOrdersTab() {
       ]);
       setFacilities(facs);
       setTables(tbls);
-      const activeItems = items.filter((i) => i.active);
+      const activeItems = items.filter((i) => i.available);
       setMenu(activeItems);
       if (!orderItemId && activeItems.length > 0) {
         setOrderItemId(String(activeItems[0].id));
@@ -142,32 +157,77 @@ export function TablesOrdersTab() {
     }
   };
 
+  const openEditFacility = (fac: FacilityResponse) => {
+    setEditingFac(fac);
+    setEfName(fac.name);
+    setEfType(fac.location_type || "");
+    setEfDesc(fac.description || "");
+    setFacModalOpen(true);
+  };
+
+  const saveFacility = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingFac) return;
+    try {
+      await api.patch(`/api/facilities/${editingFac.id}`, {
+        name: efName,
+        location_type: efType || null,
+        description: efDesc || null,
+      });
+      toast.success("Zona actualizada.");
+      setFacModalOpen(false);
+      await loadBase();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudo actualizar la zona.");
+    }
+  };
+
   const deleteFacility = async (id: number) => {
     try {
       await api.del(`/api/facilities/${id}`);
       toast.success("Zona eliminada.");
+      setFacModalOpen(false);
       await loadBase();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudo eliminar la zona.");
     }
   };
 
-  const createTable = async (e: React.FormEvent) => {
+  const openCreateTable = () => {
+    setEditingTable(null);
+    setTName("");
+    setTCap("4");
+    setTFacId("");
+    setTableModalOpen(true);
+  };
+
+  const openEditTable = (detail: TableDetailResponse) => {
+    setEditingTable(detail);
+    setTName(detail.name);
+    setTCap(String(detail.capacity));
+    setTFacId(detail.facility_id ? String(detail.facility_id) : "");
+    setTableModalOpen(true);
+  };
+
+  const saveTable = async (e: React.FormEvent) => {
     e.preventDefault();
+    const payload = {
+      name: tName,
+      capacity: Number.parseInt(tCap, 10),
+      facility_id: tFacId ? Number.parseInt(tFacId, 10) : null,
+    };
     try {
-      await api.post(`/api/restaurants/${restaurant.id}/tables`, {
-        name: tName,
-        capacity: Number.parseInt(tCap, 10),
-        facility_id: tFacId ? Number.parseInt(tFacId, 10) : null,
-      });
+      if (editingTable) {
+        await api.patch(`/api/tables/${editingTable.id}`, payload);
+        toast.success("Mesa actualizada.");
+      } else {
+        await api.post(`/api/restaurants/${restaurant.id}/tables`, payload);
+        toast.success("Mesa creada.");
+      }
       setTableModalOpen(false);
-      setTName("");
-      setTCap("4");
-      setTFacId("");
-      toast.success("Mesa creada.");
-      await loadBase();
+      await refreshAll();
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "No se pudo crear la mesa.");
+      toast.error(err instanceof ApiError ? err.message : "No se pudo guardar la mesa.");
     }
   };
 
@@ -208,6 +268,29 @@ export function TablesOrdersTab() {
       await refreshAll();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudo crear la comanda.");
+    }
+  };
+
+  const appendCartToOrder = async (orderId: number) => {
+    if (cart.length === 0) return;
+    try {
+      await api.patch(`/api/orders/${orderId}`, {
+        add: cart.map(({ item_id, quantity, notes }) => ({ item_id, quantity, notes: notes || null })),
+      });
+      setCart([]);
+      toast.success(`Platos añadidos a la comanda #${orderId}.`);
+      await refreshAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudieron añadir los platos.");
+    }
+  };
+
+  const lowerLineQty = async (lineId: number, nextQty: number) => {
+    try {
+      await api.patch(`/api/order-items/${lineId}`, { quantity: nextQty });
+      await refreshAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudo bajar la cantidad.");
     }
   };
 
@@ -297,6 +380,17 @@ export function TablesOrdersTab() {
   };
 
   const facNameById = Object.fromEntries(facilities.map((f) => [f.id, f.name]));
+  const tableGroups: Array<{ title: string | null; list: TableResponse[] }> =
+    facilities.length > 0
+      ? [
+          ...facilities
+            .map((f) => ({ title: f.name, list: tables.filter((t) => t.facility_id === f.id) }))
+            .filter((g) => g.list.length > 0),
+          ...(tables.some((t) => !t.facility_id)
+            ? [{ title: "Sin zona", list: tables.filter((t) => !t.facility_id) }]
+            : []),
+        ]
+      : [{ title: null, list: tables }];
 
   return (
     <div className="space-y-6">
@@ -311,11 +405,11 @@ export function TablesOrdersTab() {
                   {fac.name}
                   <button
                     type="button"
-                    onClick={() => void deleteFacility(fac.id)}
-                    className="hover:text-destructive cursor-pointer"
-                    aria-label={`Eliminar ${fac.name}`}
+                    onClick={() => openEditFacility(fac)}
+                    className="hover:text-primary cursor-pointer"
+                    aria-label={`Editar ${fac.name}`}
                   >
-                    ×
+                    <Pencil className="h-3 w-3" />
                   </button>
                 </Badge>
               ))}
@@ -340,34 +434,45 @@ export function TablesOrdersTab() {
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold">Mesas ({tables.length})</h2>
             {canManageTables && (
-              <Button size="sm" onClick={() => setTableModalOpen(true)}>
+              <Button size="sm" onClick={openCreateTable}>
                 <Plus className="h-4 w-4" /> Nueva mesa
               </Button>
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            {tables.map((t) => (
-              <Card
-                key={t.id}
-                onClick={() => setSelectedTableId(t.id)}
-                className={`cursor-pointer transition-all ${
-                  selectedTableId === t.id ? "ring-2 ring-primary" : "hover:border-primary/50"
-                }`}
-              >
-                <CardContent className="p-4 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold">{t.name}</span>
-                    <Badge variant={t.status === "ocupada" ? "warning" : "success"}>{t.status}</Badge>
-                  </div>
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="h-3.5 w-3.5" /> {t.capacity} pax
-                    </span>
-                    <span>{t.facility_id ? facNameById[t.facility_id] : "General"}</span>
-                  </div>
-                </CardContent>
-              </Card>
+          <div className="space-y-4">
+            {tableGroups.map((group) => (
+              <div key={group.title ?? "__all__"} className="space-y-2">
+                {group.title && (
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    {group.title}
+                  </h3>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {group.list.map((t) => (
+                    <Card
+                      key={t.id}
+                      onClick={() => setSelectedTableId(t.id)}
+                      className={`cursor-pointer transition-all ${
+                        selectedTableId === t.id ? "ring-2 ring-primary" : "hover:border-primary/50"
+                      }`}
+                    >
+                      <CardContent className="p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold">{t.name}</span>
+                          <Badge variant={t.status === "ocupada" ? "warning" : "success"}>{t.status}</Badge>
+                        </div>
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3.5 w-3.5" /> {t.capacity} pax
+                          </span>
+                          <span>{t.facility_id ? facNameById[t.facility_id] : "General"}</span>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </div>
@@ -390,14 +495,19 @@ export function TablesOrdersTab() {
                     </p>
                   </div>
                   {canManageTables && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => void archiveTable(tableDetail.id)}
-                      className="text-destructive"
-                    >
-                      <Trash2 className="h-4 w-4" /> Archivar
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button variant="outline" size="sm" onClick={() => openEditTable(tableDetail)}>
+                        <Pencil className="h-3.5 w-3.5" /> Editar
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => void archiveTable(tableDetail.id)}
+                        className="text-destructive"
+                      >
+                        <Trash2 className="h-4 w-4" /> Archivar
+                      </Button>
+                    </div>
                   )}
                 </CardHeader>
 
@@ -483,17 +593,30 @@ export function TablesOrdersTab() {
                   <CardContent className="space-y-4">
                     {orders.map((order) => (
                       <div key={order.id} className="rounded-md border p-3 space-y-2">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-sm">Comanda #{order.id}</span>
                             <Badge variant="secondary">{order.status}</Badge>
-                            <span className="text-sm font-semibold">{formatEur(order.total)}</span>
+                            {!access.kitchen_only && (
+                              <span className="text-sm font-semibold">{formatEur(order.total)}</span>
+                            )}
                           </div>
-                          {canCancel && (
-                            <Button variant="ghost" size="sm" onClick={() => void cancelOrder(order.id)}>
-                              Cancelar comanda
-                            </Button>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {cart.length > 0 && canEditOrder(order) && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => void appendCartToOrder(order.id)}
+                              >
+                                + Añadir carrito
+                              </Button>
+                            )}
+                            {canCancel && (
+                              <Button variant="ghost" size="sm" onClick={() => void cancelOrder(order.id)}>
+                                Cancelar comanda
+                              </Button>
+                            )}
+                          </div>
                         </div>
                         {order.requests && (
                           <p className="text-xs text-muted-foreground">Nota: {order.requests}</p>
@@ -534,6 +657,19 @@ export function TablesOrdersTab() {
                                       className="w-16 h-7 text-xs"
                                     />
                                   )}
+                                  {canEditOrder(order) &&
+                                    line.status !== "cancelado" &&
+                                    line.quantity > Math.max(1, line.billed_quantity) && (
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        className="h-7 px-2 text-xs"
+                                        onClick={() => void lowerLineQty(line.id, line.quantity - 1)}
+                                        title="Quitar 1 unidad"
+                                      >
+                                        −1
+                                      </Button>
+                                    )}
                                   {canSetStatus && next && (
                                     <Button
                                       size="sm"
@@ -619,11 +755,48 @@ export function TablesOrdersTab() {
         </div>
       </div>
 
+      <Dialog open={facModalOpen} onOpenChange={setFacModalOpen}>
+        <DialogHeader>
+          <DialogTitle>Editar zona</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={saveFacility} className="space-y-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="ef-name">Nombre</Label>
+            <Input id="ef-name" required maxLength={80} value={efName} onChange={(e) => setEfName(e.target.value)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ef-type">Tipo (opcional)</Label>
+            <Input
+              id="ef-type"
+              maxLength={40}
+              value={efType}
+              onChange={(e) => setEfType(e.target.value)}
+              placeholder="Terraza, Interior, Barra..."
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ef-desc">Descripción (opcional)</Label>
+            <Input id="ef-desc" maxLength={200} value={efDesc} onChange={(e) => setEfDesc(e.target.value)} />
+          </div>
+          <DialogFooter className="justify-between">
+            {editingFac && (
+              <Button type="button" variant="destructive" onClick={() => void deleteFacility(editingFac.id)}>
+                Eliminar zona
+              </Button>
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => setFacModalOpen(false)}>Cancelar</Button>
+              <Button type="submit">Guardar</Button>
+            </div>
+          </DialogFooter>
+        </form>
+      </Dialog>
+
       <Dialog open={tableModalOpen} onOpenChange={setTableModalOpen}>
         <DialogHeader>
-          <DialogTitle>Nueva mesa</DialogTitle>
+          <DialogTitle>{editingTable ? "Editar mesa" : "Nueva mesa"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={createTable} className="space-y-3">
+        <form onSubmit={saveTable} className="space-y-3">
           <div className="space-y-1.5">
             <Label htmlFor="t-name">Nombre / Número</Label>
             <Input id="t-name" required maxLength={40} value={tName} onChange={(e) => setTName(e.target.value)} />
@@ -647,8 +820,8 @@ export function TablesOrdersTab() {
             </select>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setTableModalOpen(false)}>Cancelar</Button>
-            <Button type="submit">Crear mesa</Button>
+            <Button type="button" variant="outline" onClick={() => setTableModalOpen(false)}>Cancelar</Button>
+            <Button type="submit">{editingTable ? "Guardar" : "Crear mesa"}</Button>
           </DialogFooter>
         </form>
       </Dialog>

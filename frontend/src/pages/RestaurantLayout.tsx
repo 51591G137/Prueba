@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link, NavLink, Navigate, Outlet, useParams } from "react-router-dom";
+import { Link, NavLink, Navigate, Outlet, useOutletContext, useParams } from "react-router-dom";
 import { ArrowLeft, CalendarDays, ChefHat, Coffee, Receipt, Users, UtensilsCrossed, WalletCards } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api/client";
@@ -76,18 +76,20 @@ export function RestaurantLayout() {
     );
   }
 
+  const isKitchenOnly = access.kitchen_only;
+
   const tabs = [
     {
       to: "mesas",
       label: "Mesas",
       icon: UtensilsCrossed,
-      visible: hasPriv("orders.view", "orders.create", "tables.manage", "bills.issue", "bills.pay"),
+      visible: !isKitchenOnly && hasPriv("orders.view", "orders.create", "tables.manage", "bills.issue", "bills.pay"),
     },
     {
       to: "barra",
       label: "Barra",
       icon: Coffee,
-      visible: hasPriv("orders.view", "orders.create", "bills.issue", "bills.pay"),
+      visible: !isKitchenOnly && hasPriv("orders.view", "orders.create", "bills.issue", "bills.pay"),
     },
     {
       to: "cocina",
@@ -99,19 +101,19 @@ export function RestaurantLayout() {
       to: "carta",
       label: "Carta",
       icon: WalletCards,
-      visible: true,
+      visible: !isKitchenOnly,
     },
     {
       to: "facturas",
       label: "Facturas y Pagos",
       icon: Receipt,
-      visible: hasPriv("bills.view_history", "bills.pay", "bills.issue", "payments.manage"),
+      visible: !isKitchenOnly && hasPriv("bills.view_history", "bills.pay", "bills.issue", "payments.manage"),
     },
     {
       to: "reservas",
       label: "Reservas",
       icon: CalendarDays,
-      visible: hasPriv("reservations.manage"),
+      visible: !isKitchenOnly && hasPriv("reservations.manage"),
     },
     {
       to: "equipo",
@@ -174,5 +176,7 @@ export function RestaurantLayout() {
 
 export function RestaurantDefaultRedirect() {
   const { restaurantId } = useParams();
-  return <Navigate to={`/app/r/${restaurantId}/mesas`} replace />;
+  const { access } = useOutletContext<RestaurantWorkspaceContext>();
+  const defaultTab = access.kitchen_only ? "cocina" : "mesas";
+  return <Navigate to={`/app/r/${restaurantId}/${defaultTab}`} replace />;
 }

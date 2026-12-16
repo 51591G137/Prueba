@@ -458,10 +458,25 @@
           },
           "position": {
             "default": 0,
-            "maximum": 10000.0,
+            "maximum": 9999.0,
             "minimum": 0.0,
             "title": "Position",
             "type": "integer"
+          },
+          "schedules": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MenuScheduleInput"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedules"
           },
           "visible_menu": {
             "default": true,
@@ -482,9 +497,21 @@
             "title": "Active",
             "type": "boolean"
           },
+          "archived": {
+            "default": false,
+            "title": "Archived",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "item_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Item Ids",
+            "type": "array"
           },
           "name": {
             "title": "Name",
@@ -498,8 +525,20 @@
             "title": "Restaurant Id",
             "type": "integer"
           },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/MenuScheduleResponse"
+            },
+            "title": "Schedules",
+            "type": "array"
+          },
           "visible_menu": {
             "title": "Visible Menu",
+            "type": "boolean"
+          },
+          "visible_now": {
+            "default": true,
+            "title": "Visible Now",
             "type": "boolean"
           }
         },
@@ -512,6 +551,24 @@
           "visible_menu"
         ],
         "title": "CategoryResponse",
+        "type": "object"
+      },
+      "CategorySchedulesPut": {
+        "description": "Payload to replace all visibility schedules of a category.",
+        "properties": {
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/MenuScheduleInput"
+            },
+            "maxItems": 20,
+            "title": "Schedules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schedules"
+        ],
+        "title": "CategorySchedulesPut",
         "type": "object"
       },
       "CategoryUpdate": {
@@ -543,7 +600,7 @@
           "position": {
             "anyOf": [
               {
-                "maximum": 10000.0,
+                "maximum": 9999.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -831,6 +888,21 @@
         "title": "InvitationCreate",
         "type": "object"
       },
+      "InvitationDecline": {
+        "description": "Payload to decline a restaurant invitation using its raw token.",
+        "properties": {
+          "token": {
+            "maxLength": 200,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "InvitationDecline",
+        "type": "object"
+      },
       "InvitationResponse": {
         "description": "Invitation metadata (never exposes token or token_hash).",
         "properties": {
@@ -925,6 +997,70 @@
         "title": "InvitationResponse",
         "type": "object"
       },
+      "ItemCategoriesPut": {
+        "description": "Payload to replace a dish's category assignments.",
+        "properties": {
+          "categories": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/components/schemas/ItemCategorySpec"
+                }
+              ]
+            },
+            "title": "Categories",
+            "type": "array"
+          }
+        },
+        "required": [
+          "categories"
+        ],
+        "title": "ItemCategoriesPut",
+        "type": "object"
+      },
+      "ItemCategorySpec": {
+        "description": "Detailed item-to-category link specification.",
+        "properties": {
+          "category_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Category Id",
+            "type": "integer"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maximum": 9999.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "visible_menu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Menu"
+          }
+        },
+        "required": [
+          "category_id"
+        ],
+        "title": "ItemCategorySpec",
+        "type": "object"
+      },
       "ItemCreate": {
         "description": "Menu item creation payload.",
         "properties": {
@@ -1009,6 +1145,10 @@
             "title": "Archived",
             "type": "boolean"
           },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
           "category_ids": {
             "items": {
               "type": "integer"
@@ -1081,6 +1221,7 @@
           "necesita_cocina",
           "imagen_url",
           "active",
+          "available",
           "archived"
         ],
         "title": "ItemResponse",
@@ -1366,6 +1507,27 @@
             ],
             "title": "Assigned At"
           },
+          "assigned_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned By"
+          },
+          "editable": {
+            "default": false,
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "is_you": {
+            "default": false,
+            "title": "Is You",
+            "type": "boolean"
+          },
           "role_code": {
             "anyOf": [
               {
@@ -1420,9 +1582,238 @@
         "title": "MemberRoleUpdate",
         "type": "object"
       },
+      "MenuScheduleInput": {
+        "description": "Single weekday/time visibility window for a menu category.",
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "title": "MenuScheduleInput",
+        "type": "object"
+      },
+      "MenuScheduleResponse": {
+        "description": "Visibility schedule window returned on categories.",
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          }
+        },
+        "required": [
+          "id",
+          "days",
+          "starts_at",
+          "ends_at"
+        ],
+        "title": "MenuScheduleResponse",
+        "type": "object"
+      },
+      "MenuSectionItemResponse": {
+        "description": "Public diner menu item inside a section.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imagen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagen Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price": {
+            "examples": [
+              "12.50"
+            ],
+            "format": "decimal",
+            "title": "Price",
+            "type": "string"
+          },
+          "tax_rate": {
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "price",
+          "tax_rate",
+          "imagen_url",
+          "available"
+        ],
+        "title": "MenuSectionItemResponse",
+        "type": "object"
+      },
+      "MenuSectionResponse": {
+        "description": "Public diner menu section (category or uncategorized 'Otros').",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MenuSectionItemResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "available",
+          "items"
+        ],
+        "title": "MenuSectionResponse",
+        "type": "object"
+      },
+      "MenuSectionsResponse": {
+        "description": "Time-aware public diner menu grouped by sections.",
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/MenuSectionResponse"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sections",
+          "timezone"
+        ],
+        "title": "MenuSectionsResponse",
+        "type": "object"
+      },
       "MyAccessResponse": {
         "description": "Authenticated user's role and privileges in a restaurant.",
         "properties": {
+          "all_privileges": {
+            "default": false,
+            "title": "All Privileges",
+            "type": "boolean"
+          },
+          "kitchen_only": {
+            "default": false,
+            "title": "Kitchen Only",
+            "type": "boolean"
+          },
           "privileges": {
             "items": {
               "type": "string"
@@ -1637,6 +2028,11 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "needs_kitchen": {
+            "default": true,
+            "title": "Needs Kitchen",
+            "type": "boolean"
           },
           "notes": {
             "anyOf": [
@@ -2431,9 +2827,19 @@
             ],
             "title": "Description"
           },
+          "grantable": {
+            "default": false,
+            "title": "Grantable",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "kitchen_only": {
+            "default": false,
+            "title": "Kitchen Only",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -2749,6 +3155,122 @@
           "password"
         ],
         "title": "UserCreate",
+        "type": "object"
+      },
+      "UserInvitationResponse": {
+        "description": "Invitation metadata enriched with restaurant and inviter display names.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "invited_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited By"
+          },
+          "responded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responded At"
+          },
+          "restaurant_id": {
+            "title": "Restaurant Id",
+            "type": "integer"
+          },
+          "restaurant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restaurant Name"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "integer"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pendiente",
+              "aceptada",
+              "rechazada",
+              "revocada",
+              "caducada"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "restaurant_id",
+          "role_id",
+          "role_code",
+          "role_name",
+          "email",
+          "status",
+          "created_at",
+          "expires_at",
+          "responded_at"
+        ],
+        "title": "UserInvitationResponse",
         "type": "object"
       },
       "UserMeResponse": {
@@ -3144,7 +3666,7 @@
     },
     "/api/bills/{bill_id}": {
       "get": {
-        "description": "Get bill details and tax breakdown (requires bills.issue, bills.pay, or bills.view_history).",
+        "description": "Get bill details and tax breakdown (requires bills.issue, bills.pay, bills.void, or bills.view_history).",
         "operationId": "get_bill_api_bills__bill_id__get",
         "parameters": [
           {
@@ -3408,6 +3930,52 @@
           "menu"
         ]
       },
+      "get": {
+        "description": "Fetch a single menu category with its items and schedules (requires menu.manage).",
+        "operationId": "get_category_api_categories__category_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "title": "Category Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Category",
+        "tags": [
+          "menu"
+        ]
+      },
       "patch": {
         "description": "Update a menu category (requires menu.manage).",
         "operationId": "update_category_api_categories__category_id__patch",
@@ -3460,6 +4028,112 @@
           }
         ],
         "summary": "Update Category",
+        "tags": [
+          "menu"
+        ]
+      }
+    },
+    "/api/categories/{category_id}/restore": {
+      "post": {
+        "description": "Restore an archived menu category (requires menu.manage).",
+        "operationId": "restore_category_api_categories__category_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "title": "Category Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Restore Category",
+        "tags": [
+          "menu"
+        ]
+      }
+    },
+    "/api/categories/{category_id}/schedules": {
+      "put": {
+        "description": "Replace all visibility schedules of a category (requires menu.manage).",
+        "operationId": "put_category_schedules_api_categories__category_id__schedules_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "title": "Category Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategorySchedulesPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Category Schedules",
         "tags": [
           "menu"
         ]
@@ -3979,7 +4653,7 @@
     },
     "/api/invitations/accept": {
       "post": {
-        "description": "Accept a pending invitation matching the authenticated user's email.",
+        "description": "Accept a pending invitation by token matching the authenticated user's email.",
         "operationId": "accept_invitation_api_invitations_accept_post",
         "requestBody": {
           "content": {
@@ -4019,6 +4693,192 @@
           }
         ],
         "summary": "Accept Invitation",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/invitations/by-token/{token}": {
+      "get": {
+        "description": "Return invitation preview metadata for an invitation link.",
+        "operationId": "preview_invitation_api_invitations_by_token__token__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserInvitationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Invitation",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/invitations/decline": {
+      "post": {
+        "description": "Decline a pending invitation by token matching the authenticated user's email.",
+        "operationId": "decline_invitation_api_invitations_decline_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationDecline"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decline Invitation",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/invitations/{invitation_id}/accept": {
+      "post": {
+        "description": "Accept a pending invitation by ID matching the authenticated user's email.",
+        "operationId": "accept_invitation_by_id_api_invitations__invitation_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Invitation By Id",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/invitations/{invitation_id}/decline": {
+      "post": {
+        "description": "Decline a pending invitation by ID matching the authenticated user's email.",
+        "operationId": "decline_invitation_by_id_api_invitations__invitation_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Decline Invitation By Id",
         "tags": [
           "access"
         ]
@@ -4174,6 +5034,64 @@
         ]
       }
     },
+    "/api/menu/{item_id}/categories": {
+      "put": {
+        "description": "Replace a dish's category assignments (requires menu.manage).",
+        "operationId": "put_item_categories_api_menu__item_id__categories_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemCategoriesPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Put Item Categories",
+        "tags": [
+          "menu"
+        ]
+      }
+    },
     "/api/menu/{item_id}/restore": {
       "post": {
         "description": "Restore an archived menu item (requires menu.manage).",
@@ -4282,7 +5200,7 @@
     },
     "/api/orders/{order_id}": {
       "get": {
-        "description": "Get order details (requires orders.view).",
+        "description": "Get order details (requires orders.view; scoped for kitchen_only roles).",
         "operationId": "get_order_api_orders__order_id__get",
         "parameters": [
           {
@@ -5207,7 +6125,7 @@
     },
     "/api/restaurants/{restaurant_id}/categories": {
       "get": {
-        "description": "List active menu categories for a restaurant (public diner endpoint).",
+        "description": "List active categories (public) or archived categories (requires menu.manage).",
         "operationId": "list_categories_api_restaurants__restaurant_id__categories_get",
         "parameters": [
           {
@@ -5233,6 +6151,22 @@
                 }
               ],
               "title": "Visible Only"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Archived"
             }
           }
         ],
@@ -5262,6 +6196,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Categories",
         "tags": [
           "menu"
@@ -5980,6 +6919,49 @@
         ]
       }
     },
+    "/api/restaurants/{restaurant_id}/menu/sections": {
+      "get": {
+        "description": "Return the time-aware public diner menu grouped by visible sections.",
+        "operationId": "get_menu_sections_api_restaurants__restaurant_id__menu_sections_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MenuSectionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Menu Sections",
+        "tags": [
+          "menu"
+        ]
+      }
+    },
     "/api/restaurants/{restaurant_id}/my-access": {
       "get": {
         "description": "Return the authenticated user's role and effective privileges in a restaurant.",
@@ -6030,7 +7012,7 @@
     },
     "/api/restaurants/{restaurant_id}/payment-methods": {
       "get": {
-        "description": "List active payment methods (requires bills.pay or payments.manage).",
+        "description": "List active payment methods (requires active restaurant membership).",
         "operationId": "list_methods_api_restaurants__restaurant_id__payment_methods_get",
         "parameters": [
           {
@@ -6652,7 +7634,7 @@
     },
     "/api/tables/{table_id}/orders": {
       "get": {
-        "description": "List open orders of a table (requires orders.view).",
+        "description": "List open orders of a table (requires orders.view; scoped for kitchen_only roles).",
         "operationId": "list_orders_api_tables__table_id__orders_get",
         "parameters": [
           {
@@ -6981,6 +7963,58 @@
         "tags": [
           "auth",
           "users"
+        ]
+      }
+    },
+    "/api/users/{user_id}/invitations": {
+      "get": {
+        "description": "List pending invitations addressed to the authenticated user's email.",
+        "operationId": "list_user_invitations_api_users__user_id__invitations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserInvitationResponse"
+                  },
+                  "title": "Response List User Invitations Api Users  User Id  Invitations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List User Invitations",
+        "tags": [
+          "access"
         ]
       }
     },

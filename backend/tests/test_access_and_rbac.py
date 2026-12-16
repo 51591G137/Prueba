@@ -211,4 +211,100 @@ def test_p03_cross_tenant_isolation_and_role_privilege_matrix(
 
     # Manager can view bill history
     assert client.get(f"/api/restaurants/{rest['id']}/bills", headers=mgr_h).status_code == 200
+    # Cook can read active payment methods
+    assert client.get(f"/api/restaurants/{rest['id']}/payment-methods", headers=cook_h).status_code == 200
     _ = outsider
+
+
+def test_kitchen_only_scoping_and_billed_edit_own_guard(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    """Verify cook kitchen_only filtering/403/404 and waiter edit_own blocked once any unit is billed."""
+    w = _setup_world(client, db_session)
+    rest = w["rest"]
+    table = w["table"]
+    paella = w["item"]
+    _, owner_h = w["owner"]
+    _, mgr_h = w["manager"]
+    _, w1_h = w["waiter1"]
+    _, cook_h = w["cook"]
+
+    agua = client.post(
+        f"/api/restaurants/{rest['id']}/menu",
+        json={"name": "Agua", "price": "1.50", "necesita_cocina": False},
+        headers=owner_h,
+    ).json()
+
+    mixed = client.post(
+        f"/api/tables/{table['id']}/orders",
+        json={"items": [{"item_id": paella["id"], "quantity": 1}, {"item_id": agua["id"], "quantity": 2}]},
+        headers=w1_h,
+    ).json()
+    drink_only = client.post(
+        f"/api/tables/{table['id']}/orders",
+        json={"items": [{"item_id": agua["id"], "quantity": 1}]},
+        headers=w1_h,
+    ).json()
+
+    # Cook sees only kitchen lines and recomputed Decimal total; drink-only order returns 404
+    seen_mixed = client.get(f"/api/orders/{mixed['id']}", headers=cook_h).json()
+    assert [ln["name"] for ln in seen_mixed["lines"]] == ["Tortilla"]
+    assert seen_mixed["total"] == "10.00"
+    assert client.get(f"/api/orders/{drink_only['id']}", headers=cook_h).status_code == 404
+
+    table_orders_cook = client.get(f"/api/tables/{table['id']}/orders", headers=cook_h).json()
+    assert [o["id"] for o in table_orders_cook] == [mixed["id"]]
+
+    # Cook cannot mutate drink lines or edit dish notes
+    assert (
+        client.patch(
+            f"/api/order-items/{mixed['lines'][1]['id']}",
+            json={"status": "servido"},
+            headers=cook_h,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/order-items/{mixed['lines'][0]['id']}",
+            json={"notes": "sin sal"},
+            headers=cook_h,
+        ).status_code
+        == 403
+    )
+    assert client.get(f"/api/restaurants/{rest['id']}/kitchen/items?station=barra", headers=cook_h).json() == []
+
+    # Waiter can edit own unbilled order, but once any line is billed, edit_own is blocked (403)
+    assert (
+        client.patch(
+            f"/api/orders/{mixed['id']}",
+            json={"add": [{"item_id": agua["id"], "quantity": 1}]},
+            headers=w1_h,
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/tables/{table['id']}/bills",
+            json={"items": [{"order_item_id": mixed["lines"][0]["id"], "quantity": 1}]},
+            headers=w1_h,
+        ).status_code
+        == 201
+    )
+    assert (
+        client.patch(
+            f"/api/orders/{mixed['id']}",
+            json={"add": [{"item_id": agua["id"], "quantity": 1}]},
+            headers=w1_h,
+        ).status_code
+        == 403
+    )
+    assert (
+        client.patch(
+            f"/api/orders/{mixed['id']}",
+            json={"add": [{"item_id": agua["id"], "quantity": 1}]},
+            headers=mgr_h,
+        ).status_code
+        == 200
+    )

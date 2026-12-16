@@ -7,10 +7,10 @@ Restaurant management platform with a decoupled FastAPI + PostgreSQL backend and
 ```
 backend/                 FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic (managed with uv)
   app/                   Application modules, core utilities, ORM models, and routers
-  migrations/            Alembic migrations (0001 -> 0003)
+  migrations/            Alembic migrations (0001 -> 0004)
   scripts/               OpenAPI schema exporter
   tests/                 pytest unit, integration, migration, and schema-doc tests
-frontend/                Isolated React + TypeScript + shadcn/ui + CSS staff app (managed with pnpm)
+frontend/                Isolated React + TypeScript + shadcn/ui + CSS staff (/app) and diner (/cliente) apps (managed with pnpm)
   contracts/             Generated openapi.json contract from backend
   legacy/                Original Vanilla JS prototype preserved for reference
 docs/                    Reconciled architecture, decisions (ADR), roadmap, and DBML schema
@@ -47,13 +47,14 @@ make check-all
 Configure the Backend and Frontend as two separate services in Render:
 
 - **Backend (Web Service):** `Root Directory: backend` · Build: `uv sync --frozen --no-dev` · Start: `uv run uvicorn app.main:app --host 0.0.0.0 --port $PORT` · Health Check: `/health`. Set `ENVIRONMENT=production`, `DATABASE_URL`, `SECRET_KEY`, `PUBLIC_APP_URL`, and `CORS_ORIGINS`.
-- **Frontend (Static Site):** `Root Directory: frontend` · Build: `pnpm install --frozen-lockfile && pnpm build` · Publish: `dist` · Rewrite: `/*` → `/index.html`. Set `NODE_VERSION=22.24.0` and `VITE_API_BASE_URL`.
+  > **Note on Fresh DB Reset:** If the Render PostgreSQL database previously booted `main`'s divergent `0003` migration, reset the schema once (`DROP SCHEMA public CASCADE; CREATE SCHEMA public;` or recreate the Render DB) so `AUTO_MIGRATE=1` applies `0001 -> 0002 -> 0003 -> 0004` cleanly.
+- **Frontend (Static Site):** `Root Directory: frontend` · Build: `pnpm install --frozen-lockfile && pnpm build` · Publish: `dist` · Rewrite: `/*` → `/index.html` (serves both `/app` and `/cliente`). Set `NODE_VERSION=22.24.0` and `VITE_API_BASE_URL`.
 
 ## Documentation
 
 - [`docs/ARCHITECTURE_ALIGNMENT.md`](docs/ARCHITECTURE_ALIGNMENT.md) — Target architecture, conflict matrix, and MVP boundaries
 - [`docs/STATE.md`](docs/STATE.md) — Current system state & API contract
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — Roadmap (`P0`–`P3`)
-- [`docs/DECISIONS.md`](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-010`)
+- [`docs/DECISIONS.md`](docs/DECISIONS.md) — Architecture Decision Records (`ADR-001`–`ADR-012`)
 - [`docs/OPEN_QUESTIONS.md`](docs/OPEN_QUESTIONS.md) — Unresolved product/domain questions
 - [`docs/schema.dbml`](docs/schema.dbml) — Canonical V3 database schema

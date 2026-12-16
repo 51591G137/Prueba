@@ -71,6 +71,7 @@ class OrderLineResponse(BaseModel):
     quantity: int
     status: LineStatusLiteral
     notes: str | None
+    needs_kitchen: bool = True
     billed_quantity: int
     paid_quantity: int
     unbilled_quantity: int

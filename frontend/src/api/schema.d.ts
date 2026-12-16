@@ -153,7 +153,7 @@ export interface paths {
         };
         /**
          * Get Bill
-         * @description Get bill details and tax breakdown (requires bills.issue, bills.pay, or bills.view_history).
+         * @description Get bill details and tax breakdown (requires bills.issue, bills.pay, bills.void, or bills.view_history).
          */
         get: operations["get_bill_api_bills__bill_id__get"];
         put?: never;
@@ -231,7 +231,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Category
+         * @description Fetch a single menu category with its items and schedules (requires menu.manage).
+         */
+        get: operations["get_category_api_categories__category_id__get"];
         put?: never;
         post?: never;
         /**
@@ -246,6 +250,46 @@ export interface paths {
          * @description Update a menu category (requires menu.manage).
          */
         patch: operations["update_category_api_categories__category_id__patch"];
+        trace?: never;
+    };
+    "/api/categories/{category_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Category
+         * @description Restore an archived menu category (requires menu.manage).
+         */
+        post: operations["restore_category_api_categories__category_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/categories/{category_id}/schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Category Schedules
+         * @description Replace all visibility schedules of a category (requires menu.manage).
+         */
+        put: operations["put_category_schedules_api_categories__category_id__schedules_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/customers": {
@@ -375,9 +419,89 @@ export interface paths {
         put?: never;
         /**
          * Accept Invitation
-         * @description Accept a pending invitation matching the authenticated user's email.
+         * @description Accept a pending invitation by token matching the authenticated user's email.
          */
         post: operations["accept_invitation_api_invitations_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/by-token/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Invitation
+         * @description Return invitation preview metadata for an invitation link.
+         */
+        get: operations["preview_invitation_api_invitations_by_token__token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation
+         * @description Decline a pending invitation by token matching the authenticated user's email.
+         */
+        post: operations["decline_invitation_api_invitations_decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{invitation_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invitation By Id
+         * @description Accept a pending invitation by ID matching the authenticated user's email.
+         */
+        post: operations["accept_invitation_by_id_api_invitations__invitation_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/{invitation_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Invitation By Id
+         * @description Decline a pending invitation by ID matching the authenticated user's email.
+         */
+        post: operations["decline_invitation_by_id_api_invitations__invitation_id__decline_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -410,6 +534,26 @@ export interface paths {
          * @description Update a menu item (requires menu.manage).
          */
         patch: operations["update_item_api_menu__item_id__patch"];
+        trace?: never;
+    };
+    "/api/menu/{item_id}/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Item Categories
+         * @description Replace a dish's category assignments (requires menu.manage).
+         */
+        put: operations["put_item_categories_api_menu__item_id__categories_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/menu/{item_id}/restore": {
@@ -461,7 +605,7 @@ export interface paths {
         };
         /**
          * Get Order
-         * @description Get order details (requires orders.view).
+         * @description Get order details (requires orders.view; scoped for kitchen_only roles).
          */
         get: operations["get_order_api_orders__order_id__get"];
         put?: never;
@@ -701,7 +845,7 @@ export interface paths {
         };
         /**
          * List Categories
-         * @description List active menu categories for a restaurant (public diner endpoint).
+         * @description List active categories (public) or archived categories (requires menu.manage).
          */
         get: operations["list_categories_api_restaurants__restaurant_id__categories_get"];
         put?: never;
@@ -872,6 +1016,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/restaurants/{restaurant_id}/menu/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Menu Sections
+         * @description Return the time-aware public diner menu grouped by visible sections.
+         */
+        get: operations["get_menu_sections_api_restaurants__restaurant_id__menu_sections_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/restaurants/{restaurant_id}/my-access": {
         parameters: {
             query?: never;
@@ -901,7 +1065,7 @@ export interface paths {
         };
         /**
          * List Methods
-         * @description List active payment methods (requires bills.pay or payments.manage).
+         * @description List active payment methods (requires active restaurant membership).
          */
         get: operations["list_methods_api_restaurants__restaurant_id__payment_methods_get"];
         put?: never;
@@ -1037,7 +1201,7 @@ export interface paths {
         };
         /**
          * List Orders
-         * @description List open orders of a table (requires orders.view).
+         * @description List open orders of a table (requires orders.view; scoped for kitchen_only roles).
          */
         get: operations["list_orders_api_tables__table_id__orders_get"];
         put?: never;
@@ -1102,6 +1266,26 @@ export interface paths {
          * @description Update the authenticated user's own account.
          */
         patch: operations["update_user_api_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/users/{user_id}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List User Invitations
+         * @description List pending invitations addressed to the authenticated user's email.
+         */
+        get: operations["list_user_invitations_api_users__user_id__invitations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/users/{user_id}/restaurants": {
@@ -1339,6 +1523,8 @@ export interface components {
              * @default 0
              */
             position: number;
+            /** Schedules */
+            schedules?: components["schemas"]["MenuScheduleInput"][] | null;
             /**
              * Visible Menu
              * @default true
@@ -1352,16 +1538,38 @@ export interface components {
         CategoryResponse: {
             /** Active */
             active: boolean;
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
             /** Id */
             id: number;
+            /** Item Ids */
+            item_ids?: number[];
             /** Name */
             name: string;
             /** Position */
             position: number;
             /** Restaurant Id */
             restaurant_id: number;
+            /** Schedules */
+            schedules?: components["schemas"]["MenuScheduleResponse"][];
             /** Visible Menu */
             visible_menu: boolean;
+            /**
+             * Visible Now
+             * @default true
+             */
+            visible_now: boolean;
+        };
+        /**
+         * CategorySchedulesPut
+         * @description Payload to replace all visibility schedules of a category.
+         */
+        CategorySchedulesPut: {
+            /** Schedules */
+            schedules: components["schemas"]["MenuScheduleInput"][];
         };
         /**
          * CategoryUpdate
@@ -1490,6 +1698,14 @@ export interface components {
             role_code: string;
         };
         /**
+         * InvitationDecline
+         * @description Payload to decline a restaurant invitation using its raw token.
+         */
+        InvitationDecline: {
+            /** Token */
+            token: string;
+        };
+        /**
          * InvitationResponse
          * @description Invitation metadata (never exposes token or token_hash).
          */
@@ -1517,6 +1733,26 @@ export interface components {
              * @enum {string}
              */
             status: "pendiente" | "aceptada" | "rechazada" | "revocada" | "caducada";
+        };
+        /**
+         * ItemCategoriesPut
+         * @description Payload to replace a dish's category assignments.
+         */
+        ItemCategoriesPut: {
+            /** Categories */
+            categories: (number | components["schemas"]["ItemCategorySpec"])[];
+        };
+        /**
+         * ItemCategorySpec
+         * @description Detailed item-to-category link specification.
+         */
+        ItemCategorySpec: {
+            /** Category Id */
+            category_id: number;
+            /** Position */
+            position?: number | null;
+            /** Visible Menu */
+            visible_menu?: boolean | null;
         };
         /**
          * ItemCreate
@@ -1564,6 +1800,8 @@ export interface components {
             active: boolean;
             /** Archived */
             archived: boolean;
+            /** Available */
+            available: boolean;
             /** Category Ids */
             category_ids?: number[];
             /** Description */
@@ -1680,6 +1918,18 @@ export interface components {
         MemberResponse: {
             /** Assigned At */
             assigned_at: string | null;
+            /** Assigned By */
+            assigned_by?: string | null;
+            /**
+             * Editable
+             * @default false
+             */
+            editable: boolean;
+            /**
+             * Is You
+             * @default false
+             */
+            is_you: boolean;
             /** Role Code */
             role_code: string | null;
             /** Role Id */
@@ -1700,10 +1950,98 @@ export interface components {
             role_code: string;
         };
         /**
+         * MenuScheduleInput
+         * @description Single weekday/time visibility window for a menu category.
+         */
+        MenuScheduleInput: {
+            /** Days */
+            days: number[];
+            /** Ends At */
+            ends_at?: string | null;
+            /** Starts At */
+            starts_at?: string | null;
+        };
+        /**
+         * MenuScheduleResponse
+         * @description Visibility schedule window returned on categories.
+         */
+        MenuScheduleResponse: {
+            /** Days */
+            days: number[];
+            /** Ends At */
+            ends_at: string | null;
+            /** Id */
+            id: number;
+            /** Starts At */
+            starts_at: string | null;
+        };
+        /**
+         * MenuSectionItemResponse
+         * @description Public diner menu item inside a section.
+         */
+        MenuSectionItemResponse: {
+            /** Available */
+            available: boolean;
+            /** Description */
+            description: string | null;
+            /** Id */
+            id: number;
+            /** Imagen Url */
+            imagen_url: string | null;
+            /** Name */
+            name: string;
+            /**
+             * Price
+             * Format: decimal
+             * @example 12.50
+             */
+            price: string;
+            /**
+             * Tax Rate
+             * Format: decimal
+             * @example 10.00
+             */
+            tax_rate: string;
+        };
+        /**
+         * MenuSectionResponse
+         * @description Public diner menu section (category or uncategorized 'Otros').
+         */
+        MenuSectionResponse: {
+            /** Available */
+            available: boolean;
+            /** Id */
+            id: number | null;
+            /** Items */
+            items: components["schemas"]["MenuSectionItemResponse"][];
+            /** Name */
+            name: string | null;
+        };
+        /**
+         * MenuSectionsResponse
+         * @description Time-aware public diner menu grouped by sections.
+         */
+        MenuSectionsResponse: {
+            /** Sections */
+            sections: components["schemas"]["MenuSectionResponse"][];
+            /** Timezone */
+            timezone: string;
+        };
+        /**
          * MyAccessResponse
          * @description Authenticated user's role and privileges in a restaurant.
          */
         MyAccessResponse: {
+            /**
+             * All Privileges
+             * @default false
+             */
+            all_privileges: boolean;
+            /**
+             * Kitchen Only
+             * @default false
+             */
+            kitchen_only: boolean;
             /** Privileges */
             privileges: string[];
             /** Restaurant Id */
@@ -1777,6 +2115,11 @@ export interface components {
             item_id: number | null;
             /** Name */
             name: string;
+            /**
+             * Needs Kitchen
+             * @default true
+             */
+            needs_kitchen: boolean;
             /** Notes */
             notes: string | null;
             /** Paid Quantity */
@@ -2058,8 +2401,18 @@ export interface components {
             code: string | null;
             /** Description */
             description: string | null;
+            /**
+             * Grantable
+             * @default false
+             */
+            grantable: boolean;
             /** Id */
             id: number;
+            /**
+             * Kitchen Only
+             * @default false
+             */
+            kitchen_only: boolean;
             /** Name */
             name: string;
             /** Privileges */
@@ -2182,6 +2535,39 @@ export interface components {
             password: string;
             /** Username */
             username: string;
+        };
+        /**
+         * UserInvitationResponse
+         * @description Invitation metadata enriched with restaurant and inviter display names.
+         */
+        UserInvitationResponse: {
+            /** Created At */
+            created_at: string | null;
+            /** Email */
+            email: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Id */
+            id: number;
+            /** Invited By */
+            invited_by?: string | null;
+            /** Responded At */
+            responded_at: string | null;
+            /** Restaurant Id */
+            restaurant_id: number;
+            /** Restaurant Name */
+            restaurant_name?: string | null;
+            /** Role Code */
+            role_code: string | null;
+            /** Role Id */
+            role_id: number;
+            /** Role Name */
+            role_name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pendiente" | "aceptada" | "rechazada" | "revocada" | "caducada";
         };
         /**
          * UserMeResponse
@@ -2554,6 +2940,37 @@ export interface operations {
             };
         };
     };
+    get_category_api_categories__category_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     delete_category_api_categories__category_id__delete: {
         parameters: {
             query?: never;
@@ -2597,6 +3014,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CategoryUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_category_api_categories__category_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_category_schedules_api_categories__category_id__schedules_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategorySchedulesPut"];
             };
         };
         responses: {
@@ -2931,6 +3414,132 @@ export interface operations {
             };
         };
     };
+    preview_invitation_api_invitations_by_token__token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserInvitationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_invitation_api_invitations_decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationDecline"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_invitation_by_id_api_invitations__invitation_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_invitation_by_id_api_invitations__invitation_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitation_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_item_api_menu__item_id__get: {
         parameters: {
             query?: never;
@@ -3005,6 +3614,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_item_categories_api_menu__item_id__categories_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ItemCategoriesPut"];
             };
         };
         responses: {
@@ -3621,6 +4265,7 @@ export interface operations {
         parameters: {
             query?: {
                 visible_only?: string | null;
+                archived?: string | null;
             };
             header?: never;
             path: {
@@ -4037,6 +4682,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_menu_sections_api_restaurants__restaurant_id__menu_sections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                restaurant_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MenuSectionsResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4618,6 +5294,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPublicResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_user_invitations_api_users__user_id__invitations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserInvitationResponse"][];
                 };
             };
             /** @description Validation Error */

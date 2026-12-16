@@ -35,14 +35,15 @@ export function setStoredToken(token: string | null): void {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
   body?: unknown;
+  headers?: Record<string, string>;
   skipUnauthorizedEvent?: boolean;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, skipUnauthorizedEvent = false } = options;
-  const headers: Record<string, string> = {};
+  const { method = "GET", body, headers: extraHeaders, skipUnauthorizedEvent = false } = options;
+  const headers: Record<string, string> = { ...extraHeaders };
   const token = getStoredToken();
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -94,6 +95,8 @@ export const api = {
     request<T>(path, { ...opts, method: "POST", body }),
   patch: <T>(path: string, body: unknown = {}, opts?: Omit<RequestOptions, "method" | "body">) =>
     request<T>(path, { ...opts, method: "PATCH", body }),
+  put: <T>(path: string, body: unknown = {}, opts?: Omit<RequestOptions, "method" | "body">) =>
+    request<T>(path, { ...opts, method: "PUT", body }),
   del: <T>(path: string, opts?: Omit<RequestOptions, "method" | "body">) =>
     request<T>(path, { ...opts, method: "DELETE" }),
 };

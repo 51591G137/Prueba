@@ -26,25 +26,25 @@
 
 ## P1 — MVP Operativo de Restaurante (Prioridad antes de VeriFactu)
 
-- [ ] **P1.1 `[DB][BE][FE][API]` Ventas en barra / mostrador (sin mesa)**
+- [x] **P1.1 `[DB][BE][FE][API]` Ventas en barra / mostrador (sin mesa)**
   - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET/POST /api/restaurants/{id}/bar/orders` y `POST /api/restaurants/{id}/bar/bills` soportan pedidos y cobros con `table_id = NULL`, con bloqueo en `archive_restaurant` si hay consumiciones de barra pendientes.
-  - *Pendiente `[FE]`:* vista de barra y cuentas abiertas simultáneas en React + `shadcn/ui`.
+  - *Hecho en frontend (`dev-auth-v3`):* vista de barra (`BarTab`) en React + `shadcn/ui` con creación de comandas, ampliación de líneas y cobro inmediato.
 - [x] **P1.2 `[BE][FE]` Editar y eliminar restaurantes y métodos de pago**
   - *Hecho en V3:* Edición y archivado (soft-delete) de restaurantes y archivado de métodos de pago ya implementados.
-- [ ] **P1.3 `[DB][BE][FE]` Tipos de IVA y desglose fiscal**
-  - *Hecho en backend (`dev-auth-v3`, `0003`):* `tax_rate` `Numeric(5, 2)` en `items`, `orders_item` y `bill_items`, con `tax_breakdown` exacto en `Decimal` (base imponible, cuota por tipo y total) en todas las respuestas de factura.
-  - *Pendiente `[FE]`:* selector de tipo de IVA/IGIC en carta y desglose fiscal en UI.
-- [ ] **P1.4 `[FE]` Pantalla dedicada de cocina / barra**
-  - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET /api/restaurants/{id}/kitchen/items?station=cocina|barra|todos` devuelve los platos activos ordenados para KDS junto con `PATCH /api/order-items/{id}`.
-  - *Pendiente `[FE]`:* vista dedicada de cocina/barra en React + `shadcn/ui`.
-- [ ] **P1.5 `[FE]` Ticket imprimible (impresión navegador / PDF / QR en pantalla)**
+- [x] **P1.3 `[DB][BE][FE]` Tipos de IVA y desglose fiscal**
+  - *Hecho en backend (`dev-auth-v3`, `0003`–`0004`):* `tax_rate` `Numeric(5, 2)` en `items`, `orders_item` y `bill_items`, `tax_breakdown` exacto en `Decimal`, más categorías con disponibilidad, `menu_schedules` por horario local y `GET /api/restaurants/{id}/menu/sections`.
+  - *Hecho en frontend (`dev-auth-v3`):* selector de IVA/IGIC, edición/restauración de categorías y horarios en `MenuTab`, y carta por horario en `/cliente`.
+- [x] **P1.4 `[FE]` Pantalla dedicada de cocina / barra**
+  - *Hecho en backend (`dev-auth-v3`, `0003`–`0004`):* `GET /api/restaurants/{id}/kitchen/items?station=cocina|barra|todos`, `PATCH /api/order-items/{id}` y acotación `roles.kitchen_only` para `cook`.
+  - *Hecho en frontend (`dev-auth-v3`):* tablero KDS de 3 columnas en `KitchenTab` con indicador de espera (`>= 15 min`), retroceso de estado y bloqueo de estación para `kitchen_only`.
+- [x] **P1.5 `[FE]` Ticket imprimible (impresión navegador / PDF / QR en pantalla)**
   - *Hecho en backend (`dev-auth-v3`, `0003`):* `GET /api/bills/{id}/receipt` devuelve el recibo estructurado (cabecera, líneas, `tax_breakdown`, método de pago y hueco para QR P2).
-  - *Pendiente `[FE]`:* plantilla de ticket con `window.print()` y `@media print` en React.
+  - *Hecho en frontend (`dev-auth-v3`):* vista de recibo imprimible en React (`BillsTab`) con `window.print()`.
 - [x] **P1.6 `[DB][BE]` Duración de reservas y prevención de solapes**
   - *Hecho en `dev-auth-v3` (`0003`):* `duration_minutes` (defecto `90`, rango `15`–`480`), `guests` con validación de capacidad de mesa y detección de solapes horarios devolviendo `409`.
-- [ ] **P1.7 `[BE][FE]` Gestión de equipo e invitaciones**
-  - *Hecho en backend (`dev-auth-v3`, `0003`):* `my-access`, `roles`, `members` (edición y baja con control anti-escalado y protección de único propietario), `invitations` (token SHA-256) y `POST /api/invitations/accept`.
-  - *Pendiente `[FE]`:* pantallas de equipo e invitaciones en React + `shadcn/ui`.
+- [x] **P1.7 `[BE][FE]` Gestión de equipo e invitaciones**
+  - *Hecho en backend (`dev-auth-v3`, `0003`–`0004`):* `my-access`, `roles` (`grantable`, `kitchen_only`), `members` (`assigned_by`, `editable` y bloqueo transaccional), `invitations` (token SHA-256 sin exposición en JSON), bandeja `GET /api/users/{id}/invitations`, `by-token` y `accept`/`decline`.
+  - *Hecho en frontend (`dev-auth-v3`):* pantallas de equipo (`TeamTab`), bandeja `"Invitaciones para ti"` en `RestaurantsPage`, `AcceptInvitationPage` y app pública `/cliente` (`CustomerHomePage`, `CustomerRestaurantPage`).
 - [ ] **P1.8 `[BE]` Hosting MVP a 0 € con PostgreSQL persistente**
   - *Trabajo:* Conectar un PostgreSQL gratuito que no caduque (p. ej., Neon/Supabase/Aiven) vía `DATABASE_URL` en Render, manteniendo SQLite para desarrollo local.
   - *Criterio de aceptación:* Los datos sobreviven a reinicios/reposo de Render con coste 0 €/mes.

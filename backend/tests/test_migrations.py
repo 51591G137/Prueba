@@ -38,6 +38,7 @@ V3 = {
     "invitations",
     "item_categories",
     "items",
+    "menu_schedules",
     "orders",
     "orders_item",
     "payment_methods",
@@ -112,7 +113,7 @@ def test_migrations_full_lifecycle_and_parity(db_url: str) -> None:
 
         assert scalar("SELECT COUNT(*) FROM users") == 0
         assert scalar("SELECT nota FROM auditoria_externa") == "no me borres"
-        assert scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0003"
+        assert scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0004"
         assert scalar("SELECT version_num FROM alembic_version") == "0003"
 
         # Zero pending schema diffs against Base.metadata
@@ -133,6 +134,8 @@ def test_migrations_full_lifecycle_and_parity(db_url: str) -> None:
             "cook",
         ]
         assert scalar("SELECT all_privileges FROM roles WHERE code = 'owner'") in (True, 1)
+        assert names("SELECT code FROM roles WHERE kitchen_only ORDER BY id") == ["cook"]
+        assert scalar("SELECT COUNT(*) FROM roles WHERE NOT kitchen_only") == 3
 
         # 4. FK rules: CASCADE only on pure link tables
         fks = {
@@ -183,5 +186,35 @@ def test_migrations_full_lifecycle_and_parity(db_url: str) -> None:
             command.upgrade(cfg, "head")
             assert set(sa.inspect(conn).get_table_names()) == V3 | OTHERS
             assert scalar("SELECT version_num FROM alembic_version") == "0003"
+            assert scalar(f"SELECT version_num FROM {VERSION_TABLE}") == "0004"
+
+        # 7. Migration 0004 preserves data & enforces menu_schedules constraints
+        with engine.begin() as conn:
+            cfg.attributes["connection"] = conn
+            command.downgrade(cfg, "0003")
+            assert "menu_schedules" not in sa.inspect(conn).get_table_names()
+            assert "kitchen_only" not in {c["name"] for c in sa.inspect(conn).get_columns("roles")}
+            conn.execute(sa.text("INSERT INTO users (username, email) VALUES ('Ana', 'ana@mig.com')"))
+            rid = conn.execute(sa.text("INSERT INTO restaurants (name) VALUES ('La Paella') RETURNING id")).scalar_one()
+            conn.execute(
+                sa.text("INSERT INTO categories (restaurant_id, name) VALUES (:rid, 'Desayunos')"), {"rid": rid}
+            )
+            command.upgrade(cfg, "head")
+
+        assert scalar("SELECT COUNT(*) FROM users WHERE email = 'ana@mig.com'") == 1
+        assert scalar("SELECT COUNT(*) FROM privilege_role") == 24
+        assert names("SELECT code FROM roles WHERE kitchen_only ORDER BY id") == ["cook"]
+        cat_id = scalar("SELECT id FROM categories WHERE name = 'Desayunos'")
+        assert fails(f"INSERT INTO menu_schedules (category_id, days) VALUES ({cat_id}, 0)")
+        assert fails(f"INSERT INTO menu_schedules (category_id, days) VALUES ({cat_id}, 128)")
+        assert fails(
+            f"INSERT INTO menu_schedules (category_id, starts_at, ends_at) VALUES ({cat_id}, '12:00:00', '10:00:00')"
+        )
+        assert fails("INSERT INTO menu_schedules (category_id) VALUES (99999)")
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text(f"INSERT INTO menu_schedules (category_id, days, starts_at) VALUES ({cat_id}, 31, '08:00:00')")
+            )
+        assert scalar("SELECT COUNT(*) FROM menu_schedules") == 1
     finally:
         engine.dispose()

@@ -6,16 +6,20 @@ from app.access import service
 from app.access.schemas import (
     InvitationAccept,
     InvitationCreate,
+    InvitationDecline,
     InvitationResponse,
     MemberResponse,
     MemberRoleUpdate,
     MyAccessResponse,
     RoleResponse,
+    UserInvitationResponse,
 )
 from app.core.dependencies import CurrentUserDep, DbDep, SettingsDep
+from app.core.errors import PermissionDeniedError
 from app.core.queries import get_active
 from app.core.ratelimit import rate_limit
 from app.restaurants.models import Restaurant
+from app.users.models import User
 from app.users.schemas import DeletedResponse
 
 router = APIRouter(tags=["access"])
@@ -40,8 +44,8 @@ def list_roles(
 ) -> list[RoleResponse]:
     """List roles available in a restaurant (requires active membership)."""
     get_active(db, Restaurant, restaurant_id)
-    service.require_restaurant_member(db, current_user, restaurant_id)
-    return service.list_roles(db, restaurant_id)
+    actor_role = service.require_restaurant_member(db, current_user, restaurant_id)
+    return service.list_roles(db, restaurant_id, actor_role)
 
 
 @router.get("/api/restaurants/{restaurant_id}/members", response_model=list[MemberResponse])
@@ -52,8 +56,8 @@ def list_members(
 ) -> list[MemberResponse]:
     """List active staff members of a restaurant (requires active membership)."""
     get_active(db, Restaurant, restaurant_id)
-    service.require_restaurant_member(db, current_user, restaurant_id)
-    return service.list_members(db, restaurant_id)
+    actor_role = service.require_restaurant_member(db, current_user, restaurant_id)
+    return service.list_members(db, restaurant_id, current_user, actor_role)
 
 
 @router.patch(
@@ -166,6 +170,32 @@ def revoke_invitation(
     )
 
 
+@router.get("/api/users/{user_id}/invitations", response_model=list[UserInvitationResponse])
+def list_user_invitations(
+    user_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> list[UserInvitationResponse]:
+    """List pending invitations addressed to the authenticated user's email."""
+    target = get_active(db, User, user_id)
+    if target.id != current_user.id:
+        raise PermissionDeniedError("Solo puedes consultar tus propias invitaciones.")
+    return service.list_user_invitations(db, target)
+
+
+@router.get(
+    "/api/invitations/by-token/{token}",
+    response_model=UserInvitationResponse,
+    dependencies=[Depends(rate_limit("invite_preview", 30, 300))],
+)
+def preview_invitation(
+    token: str,
+    db: DbDep,
+) -> UserInvitationResponse:
+    """Return invitation preview metadata for an invitation link."""
+    return service.preview_invitation_by_token(db, token)
+
+
 @router.post(
     "/api/invitations/accept",
     response_model=MemberResponse,
@@ -176,5 +206,47 @@ def accept_invitation(
     db: DbDep,
     current_user: CurrentUserDep,
 ) -> MemberResponse:
-    """Accept a pending invitation matching the authenticated user's email."""
+    """Accept a pending invitation by token matching the authenticated user's email."""
     return service.accept_invitation(db, user=current_user, raw_token=payload.token)
+
+
+@router.post(
+    "/api/invitations/decline",
+    response_model=InvitationResponse,
+    dependencies=[Depends(rate_limit("invite_decline", 10, 300))],
+)
+def decline_invitation(
+    payload: InvitationDecline,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> InvitationResponse:
+    """Decline a pending invitation by token matching the authenticated user's email."""
+    return service.decline_invitation_by_token(db, user=current_user, raw_token=payload.token)
+
+
+@router.post(
+    "/api/invitations/{invitation_id}/accept",
+    response_model=MemberResponse,
+    dependencies=[Depends(rate_limit("invite_accept", 10, 300))],
+)
+def accept_invitation_by_id(
+    invitation_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> MemberResponse:
+    """Accept a pending invitation by ID matching the authenticated user's email."""
+    return service.accept_invitation_by_id(db, user=current_user, invitation_id=invitation_id)
+
+
+@router.post(
+    "/api/invitations/{invitation_id}/decline",
+    response_model=InvitationResponse,
+    dependencies=[Depends(rate_limit("invite_decline", 10, 300))],
+)
+def decline_invitation_by_id(
+    invitation_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> InvitationResponse:
+    """Decline a pending invitation by ID matching the authenticated user's email."""
+    return service.decline_invitation_by_id(db, user=current_user, invitation_id=invitation_id)

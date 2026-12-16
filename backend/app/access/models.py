@@ -23,6 +23,7 @@ class Role(Base, Timestamps, SoftDelete):
     name: Mapped[str] = mapped_column(sa.String(60), nullable=False)
     description: Mapped[str | None] = mapped_column(sa.String(200), nullable=True)
     all_privileges: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=False, server_default=sa.false())
+    kitchen_only: Mapped[bool] = mapped_column(sa.Boolean, nullable=False, default=False, server_default=sa.false())
 
     __table_args__ = (partial_unique("uq_roles_restaurant_name", "restaurant_id", "name", where="deleted_at IS NULL"),)
 

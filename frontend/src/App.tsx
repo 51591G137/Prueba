@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { AcceptInvitationPage } from "@/pages/AcceptInvitationPage";
+import { CustomerHomePage, CustomerRestaurantPage } from "@/pages/CustomerApp";
 import {
   ForgotPasswordPage,
   LegacyResetRedirect,
@@ -74,6 +75,9 @@ export function App() {
             <Route path="reservas" element={<StaffReservationsTab />} />
             <Route path="equipo" element={<TeamTab />} />
           </Route>
+
+          <Route path="/cliente" element={<CustomerHomePage />} />
+          <Route path="/cliente/r/:restaurantId" element={<CustomerRestaurantPage />} />
 
           <Route path="*" element={<Navigate to="/app" replace />} />
         </Routes>

@@ -38,10 +38,14 @@ export function TeamTab() {
       setRoles(roleList);
       setMembers(memberList);
       setInvitations(inviteList);
+      const grantable = roleList.filter((r) => r.grantable && r.code);
+      if (grantable.length > 0 && !grantable.some((r) => r.code === inviteRole)) {
+        setInviteRole(grantable[0].code ?? "waiter");
+      }
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Error cargando equipo.");
     }
-  }, [restaurant.id, canManage]);
+  }, [restaurant.id, canManage, inviteRole]);
 
   React.useEffect(() => {
     void load();
@@ -101,6 +105,8 @@ export function TeamTab() {
     }
   };
 
+  const grantableRoles = roles.filter((r) => r.grantable && r.code);
+
   return (
     <div className="space-y-6">
       <Card>
@@ -121,16 +127,19 @@ export function TeamTab() {
               {members.map((m) => (
                 <TableRow key={m.user_id}>
                   <TableCell className="font-medium">
-                    {m.username} {m.user_id === user?.id && <Badge variant="outline">Tú</Badge>}
+                    {m.username} {m.is_you && <Badge variant="outline">Tú</Badge>}
+                    {m.assigned_by && (
+                      <p className="text-[11px] font-normal text-muted-foreground">Alta por {m.assigned_by}</p>
+                    )}
                   </TableCell>
                   <TableCell>
-                    {canManage ? (
+                    {canManage && m.editable ? (
                       <select
                         value={m.role_code ?? ""}
                         onChange={(e) => void changeRole(m.user_id, e.target.value)}
                         className="h-8 rounded-md border border-input bg-card px-2 text-xs"
                       >
-                        {roles.map((r) => (
+                        {grantableRoles.map((r) => (
                           <option key={r.id} value={r.code ?? ""}>{r.name}</option>
                         ))}
                       </select>
@@ -140,9 +149,9 @@ export function TeamTab() {
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">{formatDateTime(m.assigned_at)}</TableCell>
                   <TableCell className="text-right">
-                    {(canManage || m.user_id === user?.id) && (
+                    {((canManage && m.editable) || m.is_you) && (
                       <Button size="sm" variant="ghost" className="text-destructive" onClick={() => void removeMember(m)}>
-                        {m.user_id === user?.id ? "Salir" : "Quitar"}
+                        {m.is_you ? "Salir" : "Quitar"}
                       </Button>
                     )}
                   </TableCell>
@@ -183,7 +192,7 @@ export function TeamTab() {
                     onChange={(e) => setInviteRole(e.target.value)}
                     className="flex h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
                   >
-                    {roles.map((r) => (
+                    {grantableRoles.map((r) => (
                       <option key={r.id} value={r.code ?? ""}>{r.name} ({r.code})</option>
                     ))}
                   </select>

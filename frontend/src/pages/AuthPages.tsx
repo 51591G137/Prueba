@@ -101,6 +101,11 @@ export function LoginPage() {
             ¿Olvidaste tu contraseña?
           </Link>
         </div>
+        <div className="pt-2 border-t text-center text-xs text-muted-foreground">
+          <Link to="/cliente" className="hover:underline text-primary">
+            ¿Buscas mesa? Ir a la app de clientes
+          </Link>
+        </div>
       </form>
     </AuthShell>
   );

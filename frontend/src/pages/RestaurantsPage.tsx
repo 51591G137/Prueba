@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { Building2, LogOut, Plus, ShieldAlert, Trash2, UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api/client";
-import type { RestaurantResponse } from "@/api/types";
+import type { RestaurantResponse, UserInvitationResponse } from "@/api/types";
 import { ApiStatusBadge } from "@/components/ApiStatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import { useAuth } from "@/context/AuthContext";
 export function RestaurantsPage() {
   const { user, logout, logoutAll, refreshUser } = useAuth();
   const [restaurants, setRestaurants] = React.useState<RestaurantResponse[]>([]);
+  const [invitations, setInvitations] = React.useState<UserInvitationResponse[]>([]);
   const [loading, setLoading] = React.useState(true);
 
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -34,14 +35,32 @@ export function RestaurantsPage() {
     if (!user) return;
     setLoading(true);
     try {
-      const list = await api.get<RestaurantResponse[]>(`/api/users/${user.id}/restaurants`);
+      const [list, pendingInvites] = await Promise.all([
+        api.get<RestaurantResponse[]>(`/api/users/${user.id}/restaurants`),
+        api.get<UserInvitationResponse[]>(`/api/users/${user.id}/invitations`),
+      ]);
       setRestaurants(list);
+      setInvitations(pendingInvites);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "No se pudieron cargar tus restaurantes.");
     } finally {
       setLoading(false);
     }
   }, [user]);
+
+  const answerInvitation = async (inv: UserInvitationResponse, action: "accept" | "decline") => {
+    try {
+      await api.post(`/api/invitations/${inv.id}/${action}`, {});
+      toast.success(
+        action === "accept"
+          ? `Ahora trabajas en «${inv.restaurant_name || "el restaurante"}».`
+          : "Invitación rechazada.",
+      );
+      await loadRestaurants();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "No se pudo responder a la invitación.");
+    }
+  };
 
   React.useEffect(() => {
     void loadRestaurants();
@@ -152,6 +171,9 @@ export function RestaurantsPage() {
             <ApiStatusBadge />
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Link to="/cliente">
+              <Button variant="ghost" size="sm">App Clientes</Button>
+            </Link>
             <Link to="/invitations/accept">
               <Button variant="outline" size="sm">Aceptar invitación</Button>
             </Link>
@@ -185,6 +207,38 @@ export function RestaurantsPage() {
             <Plus className="h-4 w-4" /> Nuevo restaurante
           </Button>
         </div>
+
+        {invitations.length > 0 && (
+          <Card className="border-primary/40 bg-accent/20">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Invitaciones para ti ({invitations.length})</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {invitations.map((inv) => (
+                <div
+                  key={inv.id}
+                  className="rounded-md border bg-card p-3 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="font-medium text-sm">{inv.restaurant_name || `Restaurante #${inv.restaurant_id}`}</p>
+                    <p className="text-xs text-muted-foreground">
+                      Rol: {inv.role_name}
+                      {inv.invited_by ? ` · te invita ${inv.invited_by}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" onClick={() => void answerInvitation(inv, "accept")}>
+                      Aceptar
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void answerInvitation(inv, "decline")}>
+                      Rechazar
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        )}
 
         {loading ? (
           <p className="text-sm text-muted-foreground">Cargando restaurantes...</p>

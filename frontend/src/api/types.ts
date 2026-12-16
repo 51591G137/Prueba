@@ -18,6 +18,7 @@ export type RoleResponse = Schemas["RoleResponse"];
 export type MemberResponse = Schemas["MemberResponse"];
 export type InvitationCreate = Schemas["InvitationCreate"];
 export type InvitationResponse = Schemas["InvitationResponse"];
+export type UserInvitationResponse = Schemas["UserInvitationResponse"];
 
 export type FacilityCreate = Schemas["FacilityCreate"];
 export type FacilityUpdate = Schemas["FacilityUpdate"];
@@ -31,6 +32,11 @@ export type TableDetailResponse = Schemas["TableDetailResponse"];
 export type CategoryCreate = Schemas["CategoryCreate"];
 export type CategoryUpdate = Schemas["CategoryUpdate"];
 export type CategoryResponse = Schemas["CategoryResponse"];
+export type MenuScheduleInput = Schemas["MenuScheduleInput"];
+export type MenuScheduleResponse = Schemas["MenuScheduleResponse"];
+export type MenuSectionsResponse = Schemas["MenuSectionsResponse"];
+export type MenuSectionResponse = Schemas["MenuSectionResponse"];
+export type MenuSectionItemResponse = Schemas["MenuSectionItemResponse"];
 
 export type ItemCreate = Schemas["ItemCreate"];
 export type ItemUpdate = Schemas["ItemUpdate"];
@@ -51,4 +57,9 @@ export type BarBillIssueRequest = Schemas["BarBillIssueRequest"];
 export type BillResponse = Schemas["BillResponse"];
 export type BillReceiptResponse = Schemas["BillReceiptResponse"];
 
+export type CustomerCreate = Schemas["CustomerCreate"];
+export type CustomerResponse = Schemas["CustomerResponse"];
+export type CustomerCreatedResponse = Schemas["CustomerCreatedResponse"];
+export type ReservationCreate = Schemas["ReservationCreate"];
+export type ReservationUpdate = Schemas["ReservationUpdate"];
 export type ReservationResponse = Schemas["ReservationResponse"];

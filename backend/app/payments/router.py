@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, status
 
-from app.access.service import require_privilege
+from app.access.service import require_privilege, require_restaurant_member
 from app.core.dependencies import CurrentUserDep, DbDep
 from app.core.queries import get_active
 from app.payments import service
@@ -22,9 +22,9 @@ def list_methods(
     db: DbDep,
     current_user: CurrentUserDep,
 ) -> list[PaymentMethodResponse]:
-    """List active payment methods (requires bills.pay or payments.manage)."""
+    """List active payment methods (requires active restaurant membership)."""
     get_active(db, Restaurant, restaurant_id)
-    require_privilege(db, current_user, restaurant_id, "bills.pay", "payments.manage")
+    require_restaurant_member(db, current_user, restaurant_id)
     return [PaymentMethodResponse.model_validate(m) for m in service.list_methods(db, restaurant_id)]
 
 

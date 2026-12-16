@@ -86,9 +86,11 @@ def get_bill(
     db: DbDep,
     current_user: CurrentUserDep,
 ) -> BillResponse:
-    """Get bill details and tax breakdown (requires bills.issue, bills.pay, or bills.view_history)."""
+    """Get bill details and tax breakdown (requires bills.issue, bills.pay, bills.void, or bills.view_history)."""
     bill = service.get_bill(db, bill_id)
-    require_privilege(db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.view_history")
+    require_privilege(
+        db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.void", "bills.view_history"
+    )
     return service.bill_response(db, bill, with_lines=True)
 
 
@@ -100,7 +102,9 @@ def get_bill_receipt(
 ) -> BillReceiptResponse:
     """Get structured printable receipt payload for a bill (P1.5)."""
     bill = service.get_bill(db, bill_id)
-    require_privilege(db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.view_history")
+    require_privilege(
+        db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.void", "bills.view_history"
+    )
     return service.build_receipt(db, bill)
 
 

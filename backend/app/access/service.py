@@ -1,20 +1,38 @@
 """Role, membership, invitation, and RBAC privilege enforcement services."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.access.models import Invitation, Membership, Privilege, PrivilegeRole, Role
-from app.access.schemas import InvitationResponse, MemberResponse, MyAccessResponse, RoleResponse
+from app.access.schemas import (
+    InvitationResponse,
+    MemberResponse,
+    MyAccessResponse,
+    RoleResponse,
+    UserInvitationResponse,
+)
 from app.core.config import Settings
 from app.core.email import send_email
-from app.core.errors import ConflictError, NotFoundError, PermissionDeniedError, ValidationAppError
+from app.core.errors import ConflictError, NotFoundError, PermissionDeniedError
+from app.core.locks import lock_row
 from app.core.security import generate_invitation_token, hash_invitation_token
 from app.core.utils import iso_utc, utcnow
 from app.restaurants.models import Restaurant
 from app.users.models import User
+
+STATUS_REASON = {
+    "aceptada": "ya fue aceptada",
+    "rechazada": "ya fue rechazada",
+    "revocada": "fue revocada",
+    "caducada": "ha caducado",
+}
+
+
+def _utc_dt(moment: datetime) -> datetime:
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def system_role(db: Session, code: str) -> Role:
@@ -92,7 +110,7 @@ def last_owner_restaurants(db: Session, user: User) -> list[Restaurant]:
             .where(
                 Membership.user_id == user.id,
                 Membership.ended_at.is_(None),
-                Role.code == "owner",
+                Role.all_privileges.is_(True),
                 Restaurant.deleted_at.is_(None),
             )
             .order_by(Restaurant.id)
@@ -115,7 +133,7 @@ def has_other_active_owner(db: Session, restaurant_id: int, exclude_user_id: int
             Membership.restaurant_id == restaurant_id,
             Membership.user_id != exclude_user_id,
             Membership.ended_at.is_(None),
-            Role.code == "owner",
+            Role.all_privileges.is_(True),
             User.deleted_at.is_(None),
         )
         .limit(1)
@@ -206,12 +224,14 @@ def get_my_access(db: Session, user: User, restaurant_id: int) -> MyAccessRespon
         role_id=role.id,
         role_code=role.code,
         role_name=role.name,
+        all_privileges=role.all_privileges,
+        kitchen_only=role.kitchen_only,
         privileges=sorted(role_privilege_codes(db, role)),
     )
 
 
-def list_roles(db: Session, restaurant_id: int) -> list[RoleResponse]:
-    """List system roles and restaurant-specific roles with their privileges."""
+def list_roles(db: Session, restaurant_id: int, actor_role: Role | None = None) -> list[RoleResponse]:
+    """List system roles and restaurant-specific roles with their privileges and grantability."""
     roles = list(
         db.scalars(
             sa.select(Role)
@@ -230,13 +250,23 @@ def list_roles(db: Session, restaurant_id: int) -> list[RoleResponse]:
             name=role.name,
             description=role.description,
             all_privileges=role.all_privileges,
+            kitchen_only=role.kitchen_only,
+            grantable=can_manage_role(db, actor_role, role) if actor_role is not None else False,
             privileges=sorted(role_privilege_codes(db, role)),
         )
         for role in roles
     ]
 
 
-def _member_response(membership: Membership, user: User, role: Role) -> MemberResponse:
+def _member_response(
+    membership: Membership,
+    user: User,
+    role: Role,
+    *,
+    assigned_by: str | None = None,
+    is_you: bool = False,
+    editable: bool = False,
+) -> MemberResponse:
     return MemberResponse(
         user_id=user.id,
         username=user.username,
@@ -244,10 +274,25 @@ def _member_response(membership: Membership, user: User, role: Role) -> MemberRe
         role_code=role.code,
         role_name=role.name,
         assigned_at=iso_utc(membership.assigned_at),
+        assigned_by=assigned_by,
+        is_you=is_you,
+        editable=editable,
     )
 
 
-def list_members(db: Session, restaurant_id: int) -> list[MemberResponse]:
+def _usernames_by_id(db: Session, user_ids: set[int]) -> dict[int, str]:
+    if not user_ids:
+        return {}
+    rows = db.execute(sa.select(User.id, User.username).where(User.id.in_(list(user_ids)))).all()
+    return {int(uid): str(uname) for uid, uname in rows}
+
+
+def list_members(
+    db: Session,
+    restaurant_id: int,
+    actor: User | None = None,
+    actor_role: Role | None = None,
+) -> list[MemberResponse]:
     """List active staff members of a restaurant."""
     rows = db.execute(
         sa.select(Membership, User, Role)
@@ -261,7 +306,19 @@ def list_members(db: Session, restaurant_id: int) -> list[MemberResponse]:
         )
         .order_by(Membership.id)
     ).all()
-    return [_member_response(row[0], row[1], row[2]) for row in rows]
+    assigner_ids = {int(row[0].assigned_by_user_id) for row in rows if row[0].assigned_by_user_id is not None}
+    names = _usernames_by_id(db, assigner_ids)
+    return [
+        _member_response(
+            row[0],
+            row[1],
+            row[2],
+            assigned_by=names.get(row[0].assigned_by_user_id) if row[0].assigned_by_user_id is not None else None,
+            is_you=(actor is not None and row[1].id == actor.id),
+            editable=(actor_role is not None and can_manage_role(db, actor_role, row[2])),
+        )
+        for row in rows
+    ]
 
 
 def update_member_role(
@@ -273,7 +330,10 @@ def update_member_role(
     actor: User,
     actor_role: Role,
 ) -> MemberResponse:
-    """Change an active member's role enforcing non-escalation and last-owner protection."""
+    """Change an active member's role enforcing lock, non-escalation, and last-owner protection."""
+    restaurant = db.get(Restaurant, restaurant_id)
+    if restaurant is not None:
+        lock_row(db, restaurant)
     found = get_active_membership(db, target_user_id, restaurant_id)
     target_user = db.get(User, target_user_id)
     if found is None or target_user is None or target_user.deleted_at is not None:
@@ -284,12 +344,18 @@ def update_member_role(
     if not can_manage_role(db, actor_role, current_role) or not can_manage_role(db, actor_role, new_role):
         raise PermissionDeniedError("No tienes permiso para otorgar o modificar ese rol.")
 
-    if current_role.code == "owner" and new_role.code != "owner":
+    if current_role.all_privileges and not new_role.all_privileges:
         if not has_other_active_owner(db, restaurant_id, target_user_id):
             raise ConflictError("No se puede degradar al único propietario del restaurante.")
 
     if current_role.id == new_role.id:
-        return _member_response(current_membership, target_user, current_role)
+        return _member_response(
+            current_membership,
+            target_user,
+            current_role,
+            is_you=(target_user.id == actor.id),
+            editable=can_manage_role(db, actor_role, current_role),
+        )
 
     current_membership.ended_at = utcnow()
     db.flush()
@@ -301,7 +367,14 @@ def update_member_role(
     )
     db.add(new_membership)
     db.commit()
-    return _member_response(new_membership, target_user, new_role)
+    return _member_response(
+        new_membership,
+        target_user,
+        new_role,
+        assigned_by=actor.username,
+        is_you=(target_user.id == actor.id),
+        editable=can_manage_role(db, actor_role, new_role),
+    )
 
 
 def remove_member(
@@ -313,6 +386,9 @@ def remove_member(
     actor_role: Role,
 ) -> None:
     """End a member's active membership (voluntary leave or team.manage)."""
+    restaurant = db.get(Restaurant, restaurant_id)
+    if restaurant is not None:
+        lock_row(db, restaurant)
     found = get_active_membership(db, target_user_id, restaurant_id)
     if found is None:
         raise NotFoundError("Esa persona no pertenece a este restaurante.")
@@ -322,20 +398,31 @@ def remove_member(
         if not has_privilege(db, actor_role, "team.manage") or not can_manage_role(db, actor_role, current_role):
             raise PermissionDeniedError("No tienes permiso para quitar a esta persona del equipo.")
 
-    if current_role.code == "owner" and not has_other_active_owner(db, restaurant_id, target_user_id):
+    if current_role.all_privileges and not has_other_active_owner(db, restaurant_id, target_user_id):
         raise ConflictError("No se puede quitar al único propietario del restaurante.")
 
     membership.ended_at = utcnow()
     db.commit()
 
 
+def expire_stale_invitations(db: Session) -> None:
+    """Persist expiration status on pending invitations past their expiry timestamp."""
+    now = utcnow()
+    pending = list(db.scalars(sa.select(Invitation).where(Invitation.status == "pendiente")))
+    changed = False
+    for inv in pending:
+        if _utc_dt(inv.expires_at) <= now:
+            inv.status = "caducada"
+            inv.responded_at = now
+            changed = True
+    if changed:
+        db.commit()
+
+
 def _invitation_response(invitation: Invitation, role: Role) -> InvitationResponse:
     now = utcnow()
-    expires = invitation.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=now.tzinfo)
     effective_status = invitation.status
-    if effective_status == "pendiente" and expires <= now:
+    if effective_status == "pendiente" and _utc_dt(invitation.expires_at) <= now:
         effective_status = "caducada"
     status_val: Literal["pendiente", "aceptada", "rechazada", "revocada", "caducada"] = effective_status  # type: ignore[assignment]
     return InvitationResponse(
@@ -349,6 +436,21 @@ def _invitation_response(invitation: Invitation, role: Role) -> InvitationRespon
         created_at=iso_utc(invitation.created_at),
         expires_at=iso_utc(invitation.expires_at),
         responded_at=iso_utc(invitation.responded_at),
+    )
+
+
+def _user_invitation_response(
+    invitation: Invitation,
+    role: Role,
+    *,
+    restaurant_name: str | None,
+    invited_by: str | None,
+) -> UserInvitationResponse:
+    base = _invitation_response(invitation, role)
+    return UserInvitationResponse(
+        **base.model_dump(),
+        restaurant_name=restaurant_name,
+        invited_by=invited_by,
     )
 
 
@@ -367,11 +469,12 @@ def create_invitation(
     if not can_manage_role(db, actor_role, target_role):
         raise PermissionDeniedError("No tienes permiso para invitar con ese rol.")
 
+    expire_stale_invitations(db)
+
     existing_user = db.scalar(sa.select(User).where(User.email == email, User.deleted_at.is_(None)))
     if existing_user is not None and get_active_membership(db, existing_user.id, restaurant.id) is not None:
         raise ConflictError("Esta persona ya forma parte del restaurante.")
 
-    now = utcnow()
     pending = db.scalar(
         sa.select(Invitation).where(
             Invitation.restaurant_id == restaurant.id,
@@ -380,15 +483,9 @@ def create_invitation(
         )
     )
     if pending is not None:
-        expires = pending.expires_at
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=now.tzinfo)
-        if expires > now:
-            raise ConflictError("Ya existe una invitación pendiente para este email en el restaurante.")
-        pending.status = "caducada"
-        pending.responded_at = now
-        db.flush()
+        raise ConflictError("Ya existe una invitación pendiente para este email en el restaurante.")
 
+    now = utcnow()
     raw_token = generate_invitation_token()
     invitation = Invitation(
         restaurant_id=restaurant.id,
@@ -415,6 +512,7 @@ def create_invitation(
 
 def list_invitations(db: Session, restaurant_id: int) -> list[InvitationResponse]:
     """List invitations for a restaurant ordered newest first."""
+    expire_stale_invitations(db)
     rows = db.execute(
         sa.select(Invitation, Role)
         .join(Role, Role.id == Invitation.role_id)
@@ -422,6 +520,54 @@ def list_invitations(db: Session, restaurant_id: int) -> list[InvitationResponse
         .order_by(Invitation.id.desc())
     ).all()
     return [_invitation_response(row[0], row[1]) for row in rows]
+
+
+def list_user_invitations(db: Session, user: User) -> list[UserInvitationResponse]:
+    """List pending invitations addressed to the authenticated user's email."""
+    if not user.email:
+        return []
+    expire_stale_invitations(db)
+    rows = db.execute(
+        sa.select(Invitation, Role, Restaurant)
+        .join(Role, Role.id == Invitation.role_id)
+        .join(Restaurant, Restaurant.id == Invitation.restaurant_id)
+        .where(
+            Invitation.email == user.email.lower(),
+            Invitation.status == "pendiente",
+            Restaurant.deleted_at.is_(None),
+        )
+        .order_by(Invitation.id)
+    ).all()
+    inviter_ids = {int(row[0].invited_by_user_id) for row in rows if row[0].invited_by_user_id is not None}
+    names = _usernames_by_id(db, inviter_ids)
+    return [
+        _user_invitation_response(
+            row[0],
+            row[1],
+            restaurant_name=row[2].name,
+            invited_by=names.get(row[0].invited_by_user_id) if row[0].invited_by_user_id is not None else None,
+        )
+        for row in rows
+    ]
+
+
+def preview_invitation_by_token(db: Session, raw_token: str) -> UserInvitationResponse:
+    """Return public metadata for an invitation link without exposing secret tokens."""
+    expire_stale_invitations(db)
+    invitation = db.scalar(sa.select(Invitation).where(Invitation.token_hash == hash_invitation_token(raw_token)))
+    if invitation is None:
+        raise NotFoundError("No encontrado.")
+    role = db.get(Role, invitation.role_id)
+    if role is None:
+        raise NotFoundError("No encontrado.")
+    restaurant = db.get(Restaurant, invitation.restaurant_id)
+    inviter = db.get(User, invitation.invited_by_user_id) if invitation.invited_by_user_id else None
+    return _user_invitation_response(
+        invitation,
+        role,
+        restaurant_name=restaurant.name if restaurant is not None and restaurant.deleted_at is None else None,
+        invited_by=inviter.username if inviter is not None and inviter.deleted_at is None else None,
+    )
 
 
 def revoke_invitation(
@@ -432,6 +578,7 @@ def revoke_invitation(
     actor_role: Role,
 ) -> InvitationResponse:
     """Revoke a pending restaurant invitation."""
+    expire_stale_invitations(db)
     invitation = db.get(Invitation, invitation_id)
     if invitation is None or invitation.restaurant_id != restaurant_id:
         raise NotFoundError("No encontrado.")
@@ -448,27 +595,22 @@ def revoke_invitation(
     return _invitation_response(invitation, role)
 
 
-def accept_invitation(db: Session, *, user: User, raw_token: str) -> MemberResponse:
-    """Accept a pending invitation matching the authenticated user's email."""
-    token_hash = hash_invitation_token(raw_token)
-    invitation = db.scalar(sa.select(Invitation).where(Invitation.token_hash == token_hash))
-    now = utcnow()
-    if invitation is None or invitation.status != "pendiente":
-        raise ValidationAppError("La invitación no es válida o ya ha sido utilizada.")
-    expires = invitation.expires_at
-    if expires.tzinfo is None:
-        expires = expires.replace(tzinfo=now.tzinfo)
-    if expires <= now:
-        invitation.status = "caducada"
-        invitation.responded_at = now
-        db.commit()
-        raise ValidationAppError("La invitación ha caducado.")
+def _require_pending_for_recipient(db: Session, invitation: Invitation, user: User) -> None:
+    expire_stale_invitations(db)
+    db.refresh(invitation)
+    if invitation.status != "pendiente":
+        reason = STATUS_REASON.get(invitation.status, invitation.status)
+        raise ConflictError(f"Esta invitación {reason}.")
+    if (user.email or "").lower() != invitation.email.lower():
+        raise PermissionDeniedError("Esta invitación pertenece a otro correo electrónico.")
+
+
+def _accept_invitation_record(db: Session, invitation: Invitation, user: User) -> MemberResponse:
+    _require_pending_for_recipient(db, invitation, user)
 
     restaurant = db.get(Restaurant, invitation.restaurant_id)
     if restaurant is None or restaurant.deleted_at is not None:
         raise NotFoundError("El restaurante ya no existe.")
-    if (user.email or "").lower() != invitation.email.lower():
-        raise PermissionDeniedError("Esta invitación pertenece a otro correo electrónico.")
     if get_active_membership(db, user.id, restaurant.id) is not None:
         raise ConflictError("Ya formas parte de este restaurante.")
 
@@ -476,6 +618,23 @@ def accept_invitation(db: Session, *, user: User, raw_token: str) -> MemberRespo
     if role is None or role.deleted_at is not None:
         raise NotFoundError("El rol de la invitación ya no existe.")
 
+    inviter = db.get(User, invitation.invited_by_user_id) if invitation.invited_by_user_id else None
+    inviter_membership = (
+        get_active_membership(db, inviter.id, restaurant.id)
+        if inviter is not None and inviter.deleted_at is None
+        else None
+    )
+    if (
+        inviter_membership is None
+        or not has_privilege(db, inviter_membership[1], "team.manage")
+        or not can_manage_role(db, inviter_membership[1], role)
+    ):
+        invitation.status = "revocada"
+        invitation.responded_at = utcnow()
+        db.commit()
+        raise ConflictError("La invitación ya no es válida: quien la hizo ya no puede ofrecer ese rol.")
+
+    now = utcnow()
     membership = Membership(
         user_id=user.id,
         restaurant_id=restaurant.id,
@@ -487,4 +646,53 @@ def accept_invitation(db: Session, *, user: User, raw_token: str) -> MemberRespo
     invitation.accepted_by_user_id = user.id
     invitation.responded_at = now
     db.commit()
-    return _member_response(membership, user, role)
+    return _member_response(
+        membership,
+        user,
+        role,
+        assigned_by=inviter.username if inviter is not None and inviter.deleted_at is None else None,
+        is_you=True,
+    )
+
+
+def accept_invitation(db: Session, *, user: User, raw_token: str) -> MemberResponse:
+    """Accept a pending invitation by raw token matching the authenticated user's email."""
+    invitation = db.scalar(sa.select(Invitation).where(Invitation.token_hash == hash_invitation_token(raw_token)))
+    if invitation is None:
+        raise NotFoundError("La invitación no es válida o ya ha sido utilizada.")
+    return _accept_invitation_record(db, invitation, user)
+
+
+def accept_invitation_by_id(db: Session, *, user: User, invitation_id: int) -> MemberResponse:
+    """Accept a pending invitation by ID matching the authenticated user's email."""
+    invitation = db.get(Invitation, invitation_id)
+    if invitation is None:
+        raise NotFoundError("No encontrado.")
+    return _accept_invitation_record(db, invitation, user)
+
+
+def _decline_invitation_record(db: Session, invitation: Invitation, user: User) -> InvitationResponse:
+    _require_pending_for_recipient(db, invitation, user)
+    role = db.get(Role, invitation.role_id)
+    if role is None:
+        raise NotFoundError("No encontrado.")
+    invitation.status = "rechazada"
+    invitation.responded_at = utcnow()
+    db.commit()
+    return _invitation_response(invitation, role)
+
+
+def decline_invitation_by_id(db: Session, *, user: User, invitation_id: int) -> InvitationResponse:
+    """Decline a pending invitation by ID."""
+    invitation = db.get(Invitation, invitation_id)
+    if invitation is None:
+        raise NotFoundError("No encontrado.")
+    return _decline_invitation_record(db, invitation, user)
+
+
+def decline_invitation_by_token(db: Session, *, user: User, raw_token: str) -> InvitationResponse:
+    """Decline a pending invitation by raw token."""
+    invitation = db.scalar(sa.select(Invitation).where(Invitation.token_hash == hash_invitation_token(raw_token)))
+    if invitation is None:
+        raise NotFoundError("No encontrado.")
+    return _decline_invitation_record(db, invitation, user)

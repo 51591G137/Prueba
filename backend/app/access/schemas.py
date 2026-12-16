@@ -14,6 +14,8 @@ class MyAccessResponse(BaseModel):
     role_id: int
     role_code: str | None
     role_name: str
+    all_privileges: bool = False
+    kitchen_only: bool = False
     privileges: list[str]
 
 
@@ -26,6 +28,8 @@ class RoleResponse(BaseModel):
     name: str
     description: str | None
     all_privileges: bool
+    kitchen_only: bool = False
+    grantable: bool = False
     privileges: list[str]
 
 
@@ -38,6 +42,9 @@ class MemberResponse(BaseModel):
     role_code: str | None
     role_name: str
     assigned_at: str | None
+    assigned_by: str | None = None
+    is_you: bool = False
+    editable: bool = False
 
 
 class MemberRoleUpdate(BaseModel):
@@ -65,6 +72,14 @@ class InvitationAccept(BaseModel):
     token: RequiredStr = Field(max_length=200)
 
 
+class InvitationDecline(BaseModel):
+    """Payload to decline a restaurant invitation using its raw token."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    token: RequiredStr = Field(max_length=200)
+
+
 class InvitationResponse(BaseModel):
     """Invitation metadata (never exposes token or token_hash)."""
 
@@ -78,3 +93,10 @@ class InvitationResponse(BaseModel):
     created_at: str | None
     expires_at: str | None
     responded_at: str | None
+
+
+class UserInvitationResponse(InvitationResponse):
+    """Invitation metadata enriched with restaurant and inviter display names."""
+
+    restaurant_name: str | None = None
+    invited_by: str | None = None
