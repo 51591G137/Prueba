@@ -20,7 +20,7 @@ All architectural and implementation conflicts are resolved strictly in this ord
 
 The repository is structured as a decoupled monorepo with strict boundaries:
 
-- **`backend/`** — Python 3.13 REST API built with **FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL** (`psycopg2-binary`), managed with `uv` (`backend/pyproject.toml` + `backend/uv.lock`), strict `ruff` formatting/linting, `mypy` static type checking, and `pytest`. Deployed on Render via `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- **`backend/`** — Python 3.13 REST API built with **FastAPI + Pydantic v2 + SQLAlchemy 2.0 + Alembic + PostgreSQL** (`psycopg[binary]`), managed with `uv` (`backend/pyproject.toml` + `backend/uv.lock`), strict `ruff` formatting/linting, `mypy` static type checking, and `pytest`. Deployed on Render via `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 - **`frontend/`** — Isolated frontend workspace targeting **React + `shadcn/ui` + CSS**. Consumes the backend strictly through the generated OpenAPI 3.1 contract at `frontend/contracts/openapi.json`. The existing Vanilla JS prototype is preserved for reference in `frontend/legacy/`.
 - **`docs/`** — Reconciled project documentation (`ARCHITECTURE_ALIGNMENT.md`, `OPEN_QUESTIONS.md`, `STATE.md`, `ROADMAP.md`, `DECISIONS.md`, `schema.dbml`, and archived decision logs in `docs/archive/`).
 - **Local Development Parity** — `docker-compose.yml` provides local PostgreSQL 16 (`postgres:16-alpine`), while SQLAlchemy portable types (`JSON_PORTABLE`, dual `postgresql_where`/`sqlite_where` partial unique indexes, `PRAGMA foreign_keys=ON`) allow hermetic `pytest` runs against temporary SQLite when `TEST_DATABASE_URL` is unset and against PostgreSQL when `TEST_DATABASE_URL` is provided.

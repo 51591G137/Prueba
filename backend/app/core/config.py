@@ -15,10 +15,12 @@ WEAK_PLACEHOLDER_SECRETS = {"change-me-in-production", "changeme", "secret", DEF
 
 
 def normalize_database_url(url: str) -> str:
-    """Rewrite legacy 'postgres://' URLs to 'postgresql://' for SQLAlchemy 2."""
+    """Rewrite legacy 'postgres://' and '+psycopg2' URLs for SQLAlchemy 2.1 + psycopg v3."""
     cleaned = url.strip()
     if cleaned.startswith("postgres://"):
         return "postgresql://" + cleaned[len("postgres://") :]
+    if cleaned.startswith("postgresql+psycopg2://"):
+        return "postgresql+psycopg://" + cleaned[len("postgresql+psycopg2://") :]
     return cleaned
 
 

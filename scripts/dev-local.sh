@@ -6,25 +6,49 @@ export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-USE_SQLITE=0
+MODE="auto"
 for arg in "$@"; do
   case "$arg" in
     --sqlite)
-      USE_SQLITE=1
+      MODE="sqlite"
+      ;;
+    --postgres)
+      MODE="postgres"
       ;;
     *)
       echo "Unknown option: $arg" >&2
-      echo "Usage: $0 [--sqlite]" >&2
+      echo "Usage: $0 [--sqlite | --postgres]" >&2
       exit 2
       ;;
   esac
 done
 
-if [[ "$USE_SQLITE" -eq 1 ]]; then
+if [[ "$MODE" == "sqlite" ]]; then
   export DATABASE_URL="sqlite:///$ROOT_DIR/local.db"
   echo "==> Using local SQLite database: $DATABASE_URL"
+elif [[ "$MODE" == "postgres" ]]; then
+  echo "==> Using PostgreSQL (requires PostgreSQL reachable on DATABASE_URL)"
 else
-  echo "==> Using PostgreSQL (if Postgres is not running on :5432, run 'make db-up' or use '$0 --sqlite')"
+  if ! uv --directory backend run python -c '
+import socket, sys
+from urllib.parse import urlparse
+from app.core.config import Settings
+
+u = urlparse(Settings().database_url)
+if u.scheme.startswith("postgresql") and u.hostname in {"localhost", "127.0.0.1", "::1"}:
+    s = socket.socket()
+    s.settimeout(0.3)
+    ok = s.connect_ex((u.hostname, u.port or 5432)) == 0
+    s.close()
+    sys.exit(0 if ok else 1)
+sys.exit(0)
+'; then
+    export DATABASE_URL="sqlite:///$ROOT_DIR/local.db"
+    echo "==> Local PostgreSQL on localhost:5432 is not running — falling back to SQLite (local.db)."
+    echo "    (Start Docker & run 'make db-up' anytime to use PostgreSQL.)"
+  else
+    echo "==> Using configured database (PostgreSQL / DATABASE_URL)"
+  fi
 fi
 
 BACKEND_PID=""

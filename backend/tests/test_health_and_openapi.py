@@ -3,7 +3,8 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.config import REPO_ROOT
+from app.core.config import REPO_ROOT, normalize_database_url
+from app.core.database import create_db_engine
 from scripts.export_openapi import build_openapi_json
 
 
@@ -52,3 +53,14 @@ def test_openapi_contract_is_up_to_date() -> None:
     contract_path = REPO_ROOT / "frontend" / "contracts" / "openapi.json"
     assert contract_path.is_file(), "frontend/contracts/openapi.json is missing"
     assert contract_path.read_text(encoding="utf-8") == build_openapi_json()
+
+
+def test_postgresql_url_loads_psycopg_driver() -> None:
+    """Verify PostgreSQL URLs normalize cleanly and load psycopg v3 without ModuleNotFoundError."""
+    assert normalize_database_url("postgres://u:p@h:5432/db") == "postgresql://u:p@h:5432/db"
+    assert normalize_database_url("postgresql+psycopg2://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
+    engine = create_db_engine("postgresql://postgres:postgres@localhost:5432/unavidamejor")
+    try:
+        assert engine.dialect.driver == "psycopg"
+    finally:
+        engine.dispose()
