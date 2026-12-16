@@ -1,6 +1,52 @@
 {
   "components": {
     "schemas": {
+      "BarBillIssueRequest": {
+        "description": "Bar/counter bill issuance payload (P1.1).",
+        "properties": {
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BillItemSelectionInput"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "order_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Id"
+          },
+          "table_name": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Name"
+          }
+        },
+        "title": "BarBillIssueRequest",
+        "type": "object"
+      },
       "BillIssueRequest": {
         "description": "Bill issuance payload (acting user derived from auth token).",
         "properties": {
@@ -64,6 +110,14 @@
             "title": "Subtotal",
             "type": "string"
           },
+          "tax_rate": {
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
+            "type": "string"
+          },
           "unit_price": {
             "examples": [
               "12.50"
@@ -76,6 +130,7 @@
         "required": [
           "name",
           "unit_price",
+          "tax_rate",
           "quantity",
           "subtotal"
         ],
@@ -98,8 +153,137 @@
         "title": "BillPayRequest",
         "type": "object"
       },
+      "BillReceiptResponse": {
+        "description": "Structured printable receipt payload (P1.5).",
+        "properties": {
+          "bill_id": {
+            "title": "Bill Id",
+            "type": "integer"
+          },
+          "close_datetime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Datetime"
+          },
+          "fiscal_qr_placeholder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fiscal Qr Placeholder"
+          },
+          "issued_by_username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued By Username"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/BillLineResponse"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "open_datetime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Datetime"
+          },
+          "payment_method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Method"
+          },
+          "restaurant": {
+            "$ref": "#/components/schemas/ReceiptRestaurantHeader"
+          },
+          "status": {
+            "enum": [
+              "pendiente",
+              "pagada",
+              "anulada"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "table": {
+            "title": "Table",
+            "type": "string"
+          },
+          "tax_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/TaxBreakdownLine"
+            },
+            "title": "Tax Breakdown",
+            "type": "array"
+          },
+          "total": {
+            "examples": [
+              "12.50"
+            ],
+            "format": "decimal",
+            "title": "Total",
+            "type": "string"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          }
+        },
+        "required": [
+          "restaurant",
+          "bill_id",
+          "status",
+          "table",
+          "issued_by_username",
+          "open_datetime",
+          "close_datetime",
+          "voided_at",
+          "payment_method",
+          "lines",
+          "tax_breakdown",
+          "total"
+        ],
+        "title": "BillReceiptResponse",
+        "type": "object"
+      },
       "BillResponse": {
-        "description": "Bill JSON representation with exact Decimal total.",
+        "description": "Bill JSON representation with exact Decimal total and tax breakdown.",
         "properties": {
           "close_datetime": {
             "anyOf": [
@@ -191,6 +375,20 @@
             ],
             "title": "Table Id"
           },
+          "tax_breakdown": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TaxBreakdownLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Breakdown"
+          },
           "total": {
             "examples": [
               "12.50"
@@ -243,6 +441,131 @@
         "description": "Optional void payload (acting user derived from auth token).",
         "properties": {},
         "title": "BillVoidRequest",
+        "type": "object"
+      },
+      "CategoryCreate": {
+        "description": "Menu category creation payload.",
+        "properties": {
+          "active": {
+            "default": true,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "default": 0,
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "visible_menu": {
+            "default": true,
+            "title": "Visible Menu",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CategoryCreate",
+        "type": "object"
+      },
+      "CategoryResponse": {
+        "description": "Menu category JSON representation.",
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "restaurant_id": {
+            "title": "Restaurant Id",
+            "type": "integer"
+          },
+          "visible_menu": {
+            "title": "Visible Menu",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "restaurant_id",
+          "name",
+          "position",
+          "active",
+          "visible_menu"
+        ],
+        "title": "CategoryResponse",
+        "type": "object"
+      },
+      "CategoryUpdate": {
+        "description": "Menu category partial update payload.",
+        "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "visible_menu": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visible Menu"
+          }
+        },
+        "title": "CategoryUpdate",
         "type": "object"
       },
       "CustomerCreate": {
@@ -315,6 +638,136 @@
         "title": "DeletedResponse",
         "type": "object"
       },
+      "FacilityCreate": {
+        "description": "Facility (restaurant zone) creation payload.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "location_type": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Type"
+          },
+          "name": {
+            "maxLength": 80,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "FacilityCreate",
+        "type": "object"
+      },
+      "FacilityResponse": {
+        "description": "Facility JSON representation.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "location_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Type"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "restaurant_id": {
+            "title": "Restaurant Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "restaurant_id",
+          "name",
+          "location_type",
+          "description"
+        ],
+        "title": "FacilityResponse",
+        "type": "object"
+      },
+      "FacilityUpdate": {
+        "description": "Facility partial update payload.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "location_type": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Type"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "FacilityUpdate",
+        "type": "object"
+      },
       "ForgotPasswordRequest": {
         "description": "Password recovery request payload.",
         "properties": {
@@ -343,6 +796,135 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "InvitationAccept": {
+        "description": "Payload to accept a restaurant invitation using its raw token.",
+        "properties": {
+          "token": {
+            "maxLength": 200,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "InvitationAccept",
+        "type": "object"
+      },
+      "InvitationCreate": {
+        "description": "Payload to invite a staff member by email and role.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "role_code": {
+            "maxLength": 30,
+            "title": "Role Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "role_code"
+        ],
+        "title": "InvitationCreate",
+        "type": "object"
+      },
+      "InvitationResponse": {
+        "description": "Invitation metadata (never exposes token or token_hash).",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "responded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Responded At"
+          },
+          "restaurant_id": {
+            "title": "Restaurant Id",
+            "type": "integer"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "integer"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pendiente",
+              "aceptada",
+              "rechazada",
+              "revocada",
+              "caducada"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "restaurant_id",
+          "role_id",
+          "role_code",
+          "role_name",
+          "email",
+          "status",
+          "created_at",
+          "expires_at",
+          "responded_at"
+        ],
+        "title": "InvitationResponse",
+        "type": "object"
+      },
       "ItemCreate": {
         "description": "Menu item creation payload.",
         "properties": {
@@ -350,6 +932,13 @@
             "default": true,
             "title": "Active",
             "type": "boolean"
+          },
+          "category_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Category Ids",
+            "type": "array"
           },
           "description": {
             "anyOf": [
@@ -363,10 +952,26 @@
             ],
             "title": "Description"
           },
+          "imagen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagen Url"
+          },
           "name": {
             "maxLength": 120,
             "title": "Name",
             "type": "string"
+          },
+          "necesita_cocina": {
+            "default": true,
+            "title": "Necesita Cocina",
+            "type": "boolean"
           },
           "price": {
             "examples": [
@@ -374,6 +979,15 @@
             ],
             "format": "decimal",
             "title": "Price",
+            "type": "string"
+          },
+          "tax_rate": {
+            "default": "10.00",
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
             "type": "string"
           }
         },
@@ -385,7 +999,7 @@
         "type": "object"
       },
       "ItemResponse": {
-        "description": "Menu item JSON representation with exact Decimal string price.",
+        "description": "Menu item JSON representation with exact Decimal string price and tax_rate.",
         "properties": {
           "active": {
             "title": "Active",
@@ -394,6 +1008,13 @@
           "archived": {
             "title": "Archived",
             "type": "boolean"
+          },
+          "category_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Category Ids",
+            "type": "array"
           },
           "description": {
             "anyOf": [
@@ -410,9 +1031,24 @@
             "title": "Id",
             "type": "integer"
           },
+          "imagen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagen Url"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "necesita_cocina": {
+            "title": "Necesita Cocina",
+            "type": "boolean"
           },
           "price": {
             "examples": [
@@ -425,6 +1061,14 @@
           "restaurant_id": {
             "title": "Restaurant Id",
             "type": "integer"
+          },
+          "tax_rate": {
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
+            "type": "string"
           }
         },
         "required": [
@@ -433,6 +1077,9 @@
           "name",
           "description",
           "price",
+          "tax_rate",
+          "necesita_cocina",
+          "imagen_url",
           "active",
           "archived"
         ],
@@ -453,6 +1100,20 @@
             ],
             "title": "Active"
           },
+          "category_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Ids"
+          },
           "description": {
             "anyOf": [
               {
@@ -465,6 +1126,17 @@
             ],
             "title": "Description"
           },
+          "imagen_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imagen Url"
+          },
           "name": {
             "anyOf": [
               {
@@ -476,6 +1148,17 @@
               }
             ],
             "title": "Name"
+          },
+          "necesita_cocina": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Necesita Cocina"
           },
           "price": {
             "anyOf": [
@@ -491,9 +1174,147 @@
               }
             ],
             "title": "Price"
+          },
+          "tax_rate": {
+            "anyOf": [
+              {
+                "examples": [
+                  "10.00"
+                ],
+                "format": "decimal",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Rate"
           }
         },
         "title": "ItemUpdate",
+        "type": "object"
+      },
+      "KitchenItemResponse": {
+        "description": "Kitchen or bar station queue item (P1.4).",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "item_name": {
+            "title": "Item Name",
+            "type": "string"
+          },
+          "line_id": {
+            "title": "Line Id",
+            "type": "integer"
+          },
+          "necesita_cocina": {
+            "title": "Necesita Cocina",
+            "type": "boolean"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "order_id": {
+            "title": "Order Id",
+            "type": "integer"
+          },
+          "order_requests": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Order Requests"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pedido",
+              "en_preparacion",
+              "listo_para_servir",
+              "servido",
+              "cancelado"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Updated At"
+          },
+          "table_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Id"
+          },
+          "table_name": {
+            "title": "Table Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line_id",
+          "order_id",
+          "table_id",
+          "table_name",
+          "item_id",
+          "item_name",
+          "quantity",
+          "status",
+          "notes",
+          "order_requests",
+          "necesita_cocina",
+          "created_at",
+          "status_updated_at"
+        ],
+        "title": "KitchenItemResponse",
         "type": "object"
       },
       "LoginRequest": {
@@ -529,6 +1350,118 @@
           "token"
         ],
         "title": "LoginResponse",
+        "type": "object"
+      },
+      "MemberResponse": {
+        "description": "Active restaurant staff member.",
+        "properties": {
+          "assigned_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned At"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "integer"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "username",
+          "role_id",
+          "role_code",
+          "role_name",
+          "assigned_at"
+        ],
+        "title": "MemberResponse",
+        "type": "object"
+      },
+      "MemberRoleUpdate": {
+        "description": "Payload to change a staff member's role.",
+        "properties": {
+          "role_code": {
+            "maxLength": 30,
+            "title": "Role Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_code"
+        ],
+        "title": "MemberRoleUpdate",
+        "type": "object"
+      },
+      "MyAccessResponse": {
+        "description": "Authenticated user's role and privileges in a restaurant.",
+        "properties": {
+          "privileges": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Privileges",
+            "type": "array"
+          },
+          "restaurant_id": {
+            "title": "Restaurant Id",
+            "type": "integer"
+          },
+          "role_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role Code"
+          },
+          "role_id": {
+            "title": "Role Id",
+            "type": "integer"
+          },
+          "role_name": {
+            "title": "Role Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "restaurant_id",
+          "role_id",
+          "role_code",
+          "role_name",
+          "privileges"
+        ],
+        "title": "MyAccessResponse",
         "type": "object"
       },
       "OkMessageResponse": {
@@ -743,6 +1676,14 @@
             "title": "Subtotal",
             "type": "string"
           },
+          "tax_rate": {
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
+            "type": "string"
+          },
           "unbilled_quantity": {
             "title": "Unbilled Quantity",
             "type": "integer"
@@ -761,6 +1702,7 @@
           "item_id",
           "name",
           "unit_price",
+          "tax_rate",
           "quantity",
           "status",
           "notes",
@@ -1026,6 +1968,54 @@
         "title": "PendingBillSummary",
         "type": "object"
       },
+      "ReceiptRestaurantHeader": {
+        "description": "Restaurant header block for printable receipts (P1.5).",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "phone",
+          "timezone"
+        ],
+        "title": "ReceiptRestaurantHeader",
+        "type": "object"
+      },
       "ReservationCreate": {
         "description": "Reservation creation payload.",
         "properties": {
@@ -1038,6 +2028,26 @@
           "date": {
             "title": "Date",
             "type": "string"
+          },
+          "duration_minutes": {
+            "default": 90,
+            "maximum": 480.0,
+            "minimum": 30.0,
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "guests": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guests"
           },
           "table_id": {
             "maximum": 2147483647.0,
@@ -1077,6 +2087,21 @@
           "date": {
             "title": "Date",
             "type": "string"
+          },
+          "duration_minutes": {
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "guests": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guests"
           },
           "id": {
             "title": "Id",
@@ -1126,6 +2151,7 @@
           "id",
           "date",
           "time",
+          "duration_minutes",
           "status",
           "table_id",
           "table",
@@ -1151,6 +2177,32 @@
               }
             ],
             "title": "Date"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 480.0,
+                "minimum": 30.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "guests": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guests"
           },
           "table_id": {
             "anyOf": [
@@ -1350,12 +2402,93 @@
         "title": "RestaurantUpdate",
         "type": "object"
       },
+      "RoleResponse": {
+        "description": "Role summary with granted privilege codes.",
+        "properties": {
+          "all_privileges": {
+            "title": "All Privileges",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "privileges": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Privileges",
+            "type": "array"
+          },
+          "restaurant_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restaurant Id"
+          }
+        },
+        "required": [
+          "id",
+          "restaurant_id",
+          "code",
+          "name",
+          "description",
+          "all_privileges",
+          "privileges"
+        ],
+        "title": "RoleResponse",
+        "type": "object"
+      },
       "TableCreate": {
         "description": "Table creation payload.",
         "properties": {
           "capacity": {
             "title": "Capacity",
             "type": "integer"
+          },
+          "facility_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Id"
           },
           "name": {
             "maxLength": 40,
@@ -1376,6 +2509,17 @@
           "capacity": {
             "title": "Capacity",
             "type": "integer"
+          },
+          "facility_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Id"
           },
           "id": {
             "title": "Id",
@@ -1439,6 +2583,17 @@
             "title": "Capacity",
             "type": "integer"
           },
+          "facility_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Id"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -1495,6 +2650,19 @@
             ],
             "title": "Capacity"
           },
+          "facility_id": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Facility Id"
+          },
           "name": {
             "anyOf": [
               {
@@ -1509,6 +2677,51 @@
           }
         },
         "title": "TableUpdate",
+        "type": "object"
+      },
+      "TaxBreakdownLine": {
+        "description": "IVA/IGIC tax breakdown grouped by rate (P1.3).",
+        "properties": {
+          "gross_total": {
+            "examples": [
+              "12.50"
+            ],
+            "format": "decimal",
+            "title": "Gross Total",
+            "type": "string"
+          },
+          "tax_amount": {
+            "examples": [
+              "12.50"
+            ],
+            "format": "decimal",
+            "title": "Tax Amount",
+            "type": "string"
+          },
+          "tax_base": {
+            "examples": [
+              "12.50"
+            ],
+            "format": "decimal",
+            "title": "Tax Base",
+            "type": "string"
+          },
+          "tax_rate": {
+            "examples": [
+              "10.00"
+            ],
+            "format": "decimal",
+            "title": "Tax Rate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tax_rate",
+          "tax_base",
+          "tax_amount",
+          "gross_total"
+        ],
+        "title": "TaxBreakdownLine",
         "type": "object"
       },
       "UserCreate": {
@@ -1931,7 +3144,7 @@
     },
     "/api/bills/{bill_id}": {
       "get": {
-        "description": "Get bill details (requires bills.issue, bills.pay, or bills.view_history).",
+        "description": "Get bill details and tax breakdown (requires bills.issue, bills.pay, or bills.view_history).",
         "operationId": "get_bill_api_bills__bill_id__get",
         "parameters": [
           {
@@ -2035,6 +3248,54 @@
         ]
       }
     },
+    "/api/bills/{bill_id}/receipt": {
+      "get": {
+        "description": "Get structured printable receipt payload for a bill (P1.5).",
+        "operationId": "get_bill_receipt_api_bills__bill_id__receipt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "bill_id",
+            "required": true,
+            "schema": {
+              "title": "Bill Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillReceiptResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Bill Receipt",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
     "/api/bills/{bill_id}/void": {
       "post": {
         "description": "Void a pending bill (requires bills.void; acting user derived from auth).",
@@ -2097,6 +3358,110 @@
         "summary": "Void Bill",
         "tags": [
           "billing"
+        ]
+      }
+    },
+    "/api/categories/{category_id}": {
+      "delete": {
+        "description": "Soft-delete a menu category (requires menu.manage).",
+        "operationId": "delete_category_api_categories__category_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "title": "Category Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Category",
+        "tags": [
+          "menu"
+        ]
+      },
+      "patch": {
+        "description": "Update a menu category (requires menu.manage).",
+        "operationId": "update_category_api_categories__category_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category_id",
+            "required": true,
+            "schema": {
+              "title": "Category Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Category",
+        "tags": [
+          "menu"
         ]
       }
     },
@@ -2505,6 +3870,157 @@
         "summary": "List Customer Reservations",
         "tags": [
           "reservations"
+        ]
+      }
+    },
+    "/api/facilities/{facility_id}": {
+      "delete": {
+        "description": "Soft-delete a restaurant zone/facility (requires tables.manage).",
+        "operationId": "delete_facility_api_facilities__facility_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "title": "Facility Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Delete Facility",
+        "tags": [
+          "tables"
+        ]
+      },
+      "patch": {
+        "description": "Update a restaurant zone/facility (requires tables.manage).",
+        "operationId": "update_facility_api_facilities__facility_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "facility_id",
+            "required": true,
+            "schema": {
+              "title": "Facility Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacilityUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Facility",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/invitations/accept": {
+      "post": {
+        "description": "Accept a pending invitation matching the authenticated user's email.",
+        "operationId": "accept_invitation_api_invitations_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Invitation",
+        "tags": [
+          "access"
         ]
       }
     },
@@ -3464,6 +4980,179 @@
         ]
       }
     },
+    "/api/restaurants/{restaurant_id}/bar/bills": {
+      "post": {
+        "description": "Issue a bill for bar/counter orders without a table (requires bills.issue; P1.1).",
+        "operationId": "issue_bar_bill_api_restaurants__restaurant_id__bar_bills_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BarBillIssueRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Issue Bar Bill",
+        "tags": [
+          "billing"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/bar/orders": {
+      "get": {
+        "description": "List open bar/counter orders without a table (requires orders.view; P1.1).",
+        "operationId": "list_bar_orders_api_restaurants__restaurant_id__bar_orders_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OrderResponse"
+                  },
+                  "title": "Response List Bar Orders Api Restaurants  Restaurant Id  Bar Orders Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Bar Orders",
+        "tags": [
+          "orders"
+        ]
+      },
+      "post": {
+        "description": "Create a bar/counter order without a table (requires orders.create; P1.1).",
+        "operationId": "create_bar_order_api_restaurants__restaurant_id__bar_orders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Bar Order",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
     "/api/restaurants/{restaurant_id}/bills": {
       "get": {
         "description": "List restaurant bills ordered newest first (requires bills.view_history).",
@@ -3513,6 +5202,657 @@
         "summary": "List Bills",
         "tags": [
           "billing"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/categories": {
+      "get": {
+        "description": "List active menu categories for a restaurant (public diner endpoint).",
+        "operationId": "list_categories_api_restaurants__restaurant_id__categories_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "visible_only",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Visible Only"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CategoryResponse"
+                  },
+                  "title": "Response List Categories Api Restaurants  Restaurant Id  Categories Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Categories",
+        "tags": [
+          "menu"
+        ]
+      },
+      "post": {
+        "description": "Create a menu category (requires menu.manage).",
+        "operationId": "create_category_api_restaurants__restaurant_id__categories_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Category",
+        "tags": [
+          "menu"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/facilities": {
+      "get": {
+        "description": "List active zones/facilities for a restaurant (public diner endpoint).",
+        "operationId": "list_facilities_api_restaurants__restaurant_id__facilities_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FacilityResponse"
+                  },
+                  "title": "Response List Facilities Api Restaurants  Restaurant Id  Facilities Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Facilities",
+        "tags": [
+          "tables"
+        ]
+      },
+      "post": {
+        "description": "Create a restaurant zone/facility (requires tables.manage).",
+        "operationId": "create_facility_api_restaurants__restaurant_id__facilities_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FacilityCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacilityResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Facility",
+        "tags": [
+          "tables"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/invitations": {
+      "get": {
+        "description": "List invitations for a restaurant (requires team.manage).",
+        "operationId": "list_invitations_api_restaurants__restaurant_id__invitations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/InvitationResponse"
+                  },
+                  "title": "Response List Invitations Api Restaurants  Restaurant Id  Invitations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Invitations",
+        "tags": [
+          "access"
+        ]
+      },
+      "post": {
+        "description": "Invite a person by email with a role (requires team.manage and non-escalation).",
+        "operationId": "create_invitation_api_restaurants__restaurant_id__invitations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Create Invitation",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/invitations/{invitation_id}/revoke": {
+      "post": {
+        "description": "Revoke a pending restaurant invitation (requires team.manage).",
+        "operationId": "revoke_invitation_api_restaurants__restaurant_id__invitations__invitation_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitation_id",
+            "required": true,
+            "schema": {
+              "title": "Invitation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Revoke Invitation",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/kitchen/items": {
+      "get": {
+        "description": "List kitchen or bar preparation queue items (requires orders.view; P1.4).",
+        "operationId": "list_kitchen_items_api_restaurants__restaurant_id__kitchen_items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "station",
+            "required": false,
+            "schema": {
+              "default": "cocina",
+              "enum": [
+                "cocina",
+                "barra",
+                "todos"
+              ],
+              "title": "Station",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pedido",
+                    "en_preparacion",
+                    "listo_para_servir",
+                    "servido",
+                    "cancelado"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KitchenItemResponse"
+                  },
+                  "title": "Response List Kitchen Items Api Restaurants  Restaurant Id  Kitchen Items Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Kitchen Items",
+        "tags": [
+          "orders"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/members": {
+      "get": {
+        "description": "List active staff members of a restaurant (requires active membership).",
+        "operationId": "list_members_api_restaurants__restaurant_id__members_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MemberResponse"
+                  },
+                  "title": "Response List Members Api Restaurants  Restaurant Id  Members Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Members",
+        "tags": [
+          "access"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/members/{user_id}": {
+      "delete": {
+        "description": "Remove a team member or leave voluntarily (blocks sole owner removal).",
+        "operationId": "remove_member_api_restaurants__restaurant_id__members__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Remove Member",
+        "tags": [
+          "access"
+        ]
+      },
+      "patch": {
+        "description": "Change a team member's role (requires team.manage and non-escalation).",
+        "operationId": "update_member_role_api_restaurants__restaurant_id__members__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRoleUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Update Member Role",
+        "tags": [
+          "access"
         ]
       }
     },
@@ -3637,6 +5977,54 @@
         "summary": "Create Item",
         "tags": [
           "menu"
+        ]
+      }
+    },
+    "/api/restaurants/{restaurant_id}/my-access": {
+      "get": {
+        "description": "Return the authenticated user's role and effective privileges in a restaurant.",
+        "operationId": "get_my_access_api_restaurants__restaurant_id__my_access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccessResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Access",
+        "tags": [
+          "access"
         ]
       }
     },
@@ -3832,6 +6220,58 @@
         ]
       }
     },
+    "/api/restaurants/{restaurant_id}/roles": {
+      "get": {
+        "description": "List roles available in a restaurant (requires active membership).",
+        "operationId": "list_roles_api_restaurants__restaurant_id__roles_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "restaurant_id",
+            "required": true,
+            "schema": {
+              "title": "Restaurant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleResponse"
+                  },
+                  "title": "Response List Roles Api Restaurants  Restaurant Id  Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Roles",
+        "tags": [
+          "access"
+        ]
+      }
+    },
     "/api/restaurants/{restaurant_id}/tables": {
       "get": {
         "description": "List tables of a restaurant with computed free/occupied status (public diner endpoint).",
@@ -3876,6 +6316,18 @@
                 }
               ],
               "title": "Time"
+            }
+          },
+          {
+            "in": "query",
+            "name": "duration_minutes",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 480,
+              "minimum": 30,
+              "title": "Duration Minutes",
+              "type": "integer"
             }
           },
           {

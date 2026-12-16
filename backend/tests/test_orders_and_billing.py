@@ -136,7 +136,9 @@ def test_split_billing_payment_and_void_flow(client: TestClient, db_session: Ses
         headers=h,
     ).json()
     assert bill_a["total"] == "7.50"
-    assert bill_a["lines"] == [{"name": "Caña", "unit_price": "2.50", "quantity": 3, "subtotal": "7.50"}]
+    assert bill_a["lines"] == [
+        {"name": "Caña", "unit_price": "2.50", "tax_rate": "10.00", "quantity": 3, "subtotal": "7.50"}
+    ]
 
     # Cannot over-bill
     assert (

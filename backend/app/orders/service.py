@@ -1,6 +1,7 @@
-"""Business rules for orders and order items."""
+"""Business rules for orders, bar orders, kitchen queue, and order items."""
 
 from decimal import Decimal
+from typing import Literal
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
@@ -12,6 +13,7 @@ from app.core.utils import iso_utc, line_total, money, utcnow
 from app.menu.models import Item
 from app.orders.models import CANCELLED, Order, OrderItem
 from app.orders.schemas import (
+    KitchenItemResponse,
     LineStatusLiteral,
     OrderCreate,
     OrderEntryInput,
@@ -28,6 +30,7 @@ from app.users.models import User
 
 MAX_QUANTITY = 99
 PROGRESS = ("pedido", "en_preparacion", "listo_para_servir", "servido")
+ACTIVE_PREP_STATUSES = ("pedido", "en_preparacion", "listo_para_servir")
 
 
 def derive_status(lines: list[OrderItem]) -> OrderStatusLiteral:
@@ -49,6 +52,7 @@ def line_response(line: OrderItem, amounts: dict[int, tuple[int, int]]) -> Order
         item_id=line.item_id,
         name=line.item_name,
         unit_price=line.unit_price,
+        tax_rate=money(line.tax_rate),
         quantity=line.quantity,
         status=status,
         notes=line.notes,
@@ -119,6 +123,73 @@ def open_orders(db: Session, table_id: int) -> list[OrderResponse]:
     return [order_response(db, order, amounts) for order in orders]
 
 
+def open_bar_orders(db: Session, restaurant_id: int) -> list[OrderResponse]:
+    """Return bar orders (table_id IS NULL) that still have unpaid non-cancelled items."""
+    order_ids = list(
+        db.scalars(
+            open_lines_query()
+            .join(Order, Order.id == OrderItem.order_id)
+            .where(Order.restaurant_id == restaurant_id, Order.table_id.is_(None))
+            .with_only_columns(OrderItem.order_id)
+            .distinct()
+        )
+    )
+    orders = list(db.scalars(sa.select(Order).where(Order.id.in_(order_ids)).order_by(Order.id))) if order_ids else []
+    amounts = line_amounts(db, [line.id for order in orders for line in order.lines])
+    return [order_response(db, order, amounts) for order in orders]
+
+
+def kitchen_queue(
+    db: Session,
+    restaurant_id: int,
+    *,
+    station: Literal["cocina", "barra", "todos"] = "cocina",
+    status: LineStatusLiteral | None = None,
+) -> list[KitchenItemResponse]:
+    """Return active kitchen/bar order lines ordered oldest first (P1.4)."""
+    necesita_col = sa.func.coalesce(Item.necesita_cocina, sa.true())
+    stmt = (
+        sa.select(OrderItem, Order, RestaurantTable.name, necesita_col)
+        .join(Order, Order.id == OrderItem.order_id)
+        .outerjoin(Item, Item.id == OrderItem.item_id)
+        .outerjoin(RestaurantTable, RestaurantTable.id == Order.table_id)
+        .where(Order.restaurant_id == restaurant_id)
+    )
+    if status is not None:
+        stmt = stmt.where(OrderItem.status == status)
+    else:
+        stmt = stmt.where(OrderItem.status.in_(ACTIVE_PREP_STATUSES))
+
+    if station == "cocina":
+        stmt = stmt.where(necesita_col.is_(True))
+    elif station == "barra":
+        stmt = stmt.where(necesita_col.is_(False))
+
+    rows = db.execute(stmt.order_by(OrderItem.created_at, OrderItem.id)).all()
+    result: list[KitchenItemResponse] = []
+    for row in rows:
+        line, order, table_name, needs_kitchen = row[0], row[1], row[2], bool(row[3])
+        line_status: LineStatusLiteral = line.status  # type: ignore[assignment]
+        result.append(
+            KitchenItemResponse(
+                line_id=line.id,
+                order_id=order.id,
+                table_id=order.table_id,
+                table_name=table_name or "Barra",
+                item_id=line.item_id,
+                item_name=line.item_name,
+                quantity=line.quantity,
+                status=line_status,
+                notes=line.notes,
+                order_requests=order.requests,
+                necesita_cocina=needs_kitchen,
+                created_at=iso_utc(line.created_at),
+                status_updated_at=iso_utc(line.status_updated_at),
+            )
+        )
+    return result
+
+
 def parse_entries(
     db: Session,
     entries: list[OrderEntryInput],
@@ -153,13 +224,14 @@ def parse_entries(
 
 
 def add_lines(order: Order, entries: list[tuple[Item, int, str | None]], user_id: int) -> None:
-    """Append items to an order, merging into pending lines with matching price and notes."""
+    """Append items to an order, merging into pending lines with matching price, tax_rate, and notes."""
     for item, quantity, notes in entries:
         for line in order.lines:
             if (
                 line.item_id == item.id
                 and line.status == "pedido"
                 and money(line.unit_price) == money(item.price)
+                and money(line.tax_rate) == money(item.tax_rate)
                 and (line.notes or None) == (notes or None)
             ):
                 if line.quantity + quantity > MAX_QUANTITY:
@@ -173,6 +245,7 @@ def add_lines(order: Order, entries: list[tuple[Item, int, str | None]], user_id
                     user_id=user_id,
                     item_name=item.name,
                     unit_price=money(item.price),
+                    tax_rate=money(item.tax_rate),
                     quantity=quantity,
                     notes=notes,
                 )
@@ -187,12 +260,28 @@ def _lock_table_of(db: Session, order: Order) -> None:
 
 
 def create_order(db: Session, table: RestaurantTable, user: User, payload: OrderCreate) -> Order:
-    """Create a new order for a table attributed to the authenticated user."""
+    """Create a new table order attributed to the authenticated user."""
     lock_row(db, table)
     entries = parse_entries(db, payload.items, table.restaurant_id)
     order = Order(
         restaurant_id=table.restaurant_id,
         table_id=table.id,
+        user_id=user.id,
+        requests=payload.requests,
+    )
+    db.add(order)
+    add_lines(order, entries, user.id)
+    db.commit()
+    return order
+
+
+def create_bar_order(db: Session, restaurant: Restaurant, user: User, payload: OrderCreate) -> Order:
+    """Create a new bar/counter order (table_id=None) attributed to the authenticated user."""
+    lock_row(db, restaurant)
+    entries = parse_entries(db, payload.items, restaurant.id)
+    order = Order(
+        restaurant_id=restaurant.id,
+        table_id=None,
         user_id=user.id,
         requests=payload.requests,
     )

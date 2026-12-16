@@ -1,4 +1,4 @@
-"""Billing endpoints."""
+"""Billing, bar billing, and receipt endpoints."""
 
 from typing import Annotated
 
@@ -6,7 +6,14 @@ from fastapi import APIRouter, Body, status
 
 from app.access.service import require_privilege
 from app.billing import service
-from app.billing.schemas import BillIssueRequest, BillPayRequest, BillResponse, BillVoidRequest
+from app.billing.schemas import (
+    BarBillIssueRequest,
+    BillIssueRequest,
+    BillPayRequest,
+    BillReceiptResponse,
+    BillResponse,
+    BillVoidRequest,
+)
 from app.core.dependencies import CurrentUserDep, DbDep
 from app.core.queries import get_active
 from app.restaurants.models import Restaurant
@@ -50,6 +57,25 @@ def issue_bill(
     return service.bill_response(db, bill, with_lines=True)
 
 
+@router.post(
+    "/api/restaurants/{restaurant_id}/bar/bills",
+    response_model=BillResponse,
+    response_model_exclude_none=True,
+    status_code=status.HTTP_201_CREATED,
+)
+def issue_bar_bill(
+    restaurant_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+    payload: Annotated[BarBillIssueRequest | None, Body()] = None,
+) -> BillResponse:
+    """Issue a bill for bar/counter orders without a table (requires bills.issue; P1.1)."""
+    restaurant = get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant.id, "bills.issue")
+    bill = service.issue_bar_bill(db, restaurant, current_user, payload)
+    return service.bill_response(db, bill, with_lines=True)
+
+
 @router.get(
     "/api/bills/{bill_id}",
     response_model=BillResponse,
@@ -60,10 +86,22 @@ def get_bill(
     db: DbDep,
     current_user: CurrentUserDep,
 ) -> BillResponse:
-    """Get bill details (requires bills.issue, bills.pay, or bills.view_history)."""
+    """Get bill details and tax breakdown (requires bills.issue, bills.pay, or bills.view_history)."""
     bill = service.get_bill(db, bill_id)
     require_privilege(db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.view_history")
     return service.bill_response(db, bill, with_lines=True)
+
+
+@router.get("/api/bills/{bill_id}/receipt", response_model=BillReceiptResponse)
+def get_bill_receipt(
+    bill_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> BillReceiptResponse:
+    """Get structured printable receipt payload for a bill (P1.5)."""
+    bill = service.get_bill(db, bill_id)
+    require_privilege(db, current_user, bill.restaurant_id, "bills.issue", "bills.pay", "bills.view_history")
+    return service.build_receipt(db, bill)
 
 
 @router.post(

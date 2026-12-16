@@ -1,10 +1,10 @@
-"""Pydantic v2 schemas for orders and order items."""
+"""Pydantic v2 schemas for orders, order items, bar orders, and kitchen queue."""
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.utils import MoneyOutput, OptionalStr
+from app.core.utils import MoneyOutput, OptionalStr, TaxRateOutput
 
 LineStatusLiteral = Literal["pedido", "en_preparacion", "listo_para_servir", "servido", "cancelado"]
 OrderStatusLiteral = Literal["pedido", "en_preparacion", "listo_para_servir", "servido", "cancelada"]
@@ -67,6 +67,7 @@ class OrderLineResponse(BaseModel):
     item_id: int | None
     name: str
     unit_price: MoneyOutput
+    tax_rate: TaxRateOutput
     quantity: int
     status: LineStatusLiteral
     notes: str | None
@@ -89,3 +90,21 @@ class OrderResponse(BaseModel):
     status: OrderStatusLiteral
     lines: list[OrderLineResponse]
     total: MoneyOutput
+
+
+class KitchenItemResponse(BaseModel):
+    """Kitchen or bar station queue item (P1.4)."""
+
+    line_id: int
+    order_id: int
+    table_id: int | None
+    table_name: str
+    item_id: int | None
+    item_name: str
+    quantity: int
+    status: LineStatusLiteral
+    notes: str | None
+    order_requests: str | None
+    necesita_cocina: bool
+    created_at: str | None
+    status_updated_at: str | None

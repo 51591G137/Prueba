@@ -1,4 +1,4 @@
-"""Table endpoints."""
+"""Table and facility endpoints."""
 
 from fastapi import APIRouter, Query, status
 
@@ -8,10 +8,68 @@ from app.core.queries import get_active
 from app.reservations.service import parse_date_str, parse_time_str, reserved_table_ids
 from app.restaurants.models import Restaurant
 from app.tables import service
-from app.tables.schemas import TableCreate, TableDetailResponse, TableResponse, TableUpdate
+from app.tables.schemas import (
+    FacilityCreate,
+    FacilityResponse,
+    FacilityUpdate,
+    TableCreate,
+    TableDetailResponse,
+    TableResponse,
+    TableUpdate,
+)
 from app.users.schemas import DeletedResponse
 
 router = APIRouter(tags=["tables"])
+
+
+@router.get("/api/restaurants/{restaurant_id}/facilities", response_model=list[FacilityResponse])
+def list_facilities(restaurant_id: int, db: DbDep) -> list[FacilityResponse]:
+    """List active zones/facilities for a restaurant (public diner endpoint)."""
+    get_active(db, Restaurant, restaurant_id)
+    return [FacilityResponse.model_validate(f) for f in service.list_facilities(db, restaurant_id)]
+
+
+@router.post(
+    "/api/restaurants/{restaurant_id}/facilities",
+    response_model=FacilityResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_facility(
+    restaurant_id: int,
+    payload: FacilityCreate,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> FacilityResponse:
+    """Create a restaurant zone/facility (requires tables.manage)."""
+    restaurant = get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant.id, "tables.manage")
+    return FacilityResponse.model_validate(service.create_facility(db, restaurant, payload))
+
+
+@router.patch("/api/facilities/{facility_id}", response_model=FacilityResponse)
+def update_facility(
+    facility_id: int,
+    payload: FacilityUpdate,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> FacilityResponse:
+    """Update a restaurant zone/facility (requires tables.manage)."""
+    facility = service.get_facility(db, facility_id)
+    require_privilege(db, current_user, facility.restaurant_id, "tables.manage")
+    return FacilityResponse.model_validate(service.update_facility(db, facility, payload))
+
+
+@router.delete("/api/facilities/{facility_id}", response_model=DeletedResponse)
+def delete_facility(
+    facility_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> DeletedResponse:
+    """Soft-delete a restaurant zone/facility (requires tables.manage)."""
+    facility = service.get_facility(db, facility_id)
+    require_privilege(db, current_user, facility.restaurant_id, "tables.manage")
+    service.archive_facility(db, facility)
+    return DeletedResponse()
 
 
 @router.get(
@@ -24,6 +82,7 @@ def list_tables(
     db: DbDep,
     date: str | None = Query(default=None),
     time: str | None = Query(default=None),
+    duration_minutes: int = Query(default=90, ge=30, le=480),
     exclude_reservation: int | None = Query(default=None),
 ) -> list[TableResponse]:
     """List tables of a restaurant with computed free/occupied status (public diner endpoint)."""
@@ -38,6 +97,7 @@ def list_tables(
             [table.id for table in tables],
             parse_date_str(date),
             parse_time_str(time),
+            duration_minutes=duration_minutes,
             exclude_id=exclude_reservation,
         )
 

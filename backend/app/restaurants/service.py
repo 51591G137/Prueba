@@ -5,12 +5,13 @@ from sqlalchemy.orm import Session
 
 from app.access.models import Membership
 from app.access.service import add_member
+from app.billing.service import open_lines_query
 from app.core.errors import ConflictError
 from app.core.utils import utcnow
+from app.orders.models import Order, OrderItem
 from app.reservations.service import cancel_future_for_restaurant
 from app.restaurants.models import Restaurant
 from app.restaurants.schemas import RestaurantCreate, RestaurantUpdate
-from app.tables.service import occupied_table_ids
 from app.users.models import User
 
 
@@ -66,8 +67,15 @@ def update_restaurant(db: Session, restaurant: Restaurant, payload: RestaurantUp
 
 
 def archive_restaurant(db: Session, restaurant: Restaurant) -> None:
-    """Soft-delete a restaurant if no tables are occupied, cancelling future reservations."""
-    if occupied_table_ids(db, restaurant.id):
+    """Soft-delete a restaurant if no tables or bar orders are unpaid, cancelling future reservations."""
+    has_unpaid = db.scalar(
+        open_lines_query()
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(Order.restaurant_id == restaurant.id)
+        .with_only_columns(OrderItem.id)
+        .limit(1)
+    )
+    if has_unpaid is not None:
         raise ConflictError("Hay mesas ocupadas: cobra o cancela antes sus platos pendientes.")
     cancel_future_for_restaurant(db, restaurant)
     restaurant.deleted_at = utcnow()

@@ -46,11 +46,11 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
         == 409
     )
 
-    # Different time or different table succeeds
+    # Different non-overlapping time (21:00 + 90m -> 22:30) or different table succeeds
     assert (
         client.post(
             "/api/reservations",
-            json={"customer_id": marta["id"], "table_id": t1["id"], "date": "2099-05-01", "time": "22:00"},
+            json={"customer_id": marta["id"], "table_id": t1["id"], "date": "2099-05-01", "time": "22:30"},
             headers=marta_h,
         ).status_code
         == 201
@@ -80,9 +80,9 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
 
     # Reschedule & cancel
     assert (
-        client.patch(f"/api/reservations/{res['id']}", json={"time": "20:00"}, headers=res_h).json()["time"] == "20:00"
+        client.patch(f"/api/reservations/{res['id']}", json={"time": "19:00"}, headers=res_h).json()["time"] == "19:00"
     )
-    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "22:00"}, headers=res_h).status_code == 409
+    assert client.patch(f"/api/reservations/{res['id']}", json={"time": "22:30"}, headers=res_h).status_code == 409
     cancelled = client.post(f"/api/reservations/{res['id']}/cancel", headers=res_h)
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelada"
     assert client.post(f"/api/reservations/{res['id']}/cancel", headers=res_h).status_code == 409
@@ -93,7 +93,7 @@ def test_customers_and_reservations_flow(client: TestClient, db_session: Session
     assert client.get(f"/api/restaurants/{rest['id']}/reservations", headers=h).status_code == 400
     assert len(client.get(f"/api/restaurants/{rest['id']}/reservations?date=2099-05-01", headers=h).json()) == 2
     assert (
-        len(client.get(f"/api/restaurants/{rest['id']}/reservations?date=2099-05-01&time=22:00", headers=h).json()) == 1
+        len(client.get(f"/api/restaurants/{rest['id']}/reservations?date=2099-05-01&time=22:30", headers=h).json()) == 1
     )
 
     # Timezone local_now check

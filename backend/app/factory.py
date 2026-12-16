@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 import app.models  # noqa: F401
+from app.access.router import router as access_router
 from app.billing.router import router as billing_router
 from app.core.config import Settings, get_cached_settings
 from app.core.database import create_db_engine, create_session_factory, run_migrations
@@ -156,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return {"status": "ready", "database": "ok"}
 
     for router in (
+        access_router,
         users_router,
         restaurants_router,
         tables_router,

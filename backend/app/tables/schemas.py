@@ -1,10 +1,10 @@
-"""Pydantic v2 schemas for tables."""
+"""Pydantic v2 schemas for tables and facilities."""
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.core.utils import MoneyOutput, RequiredStr
+from app.core.utils import MoneyOutput, OptionalStr, RequiredStr
 
 
 def _parse_capacity(value: object) -> int:
@@ -19,6 +19,38 @@ def _parse_capacity(value: object) -> int:
     return parsed
 
 
+class FacilityCreate(BaseModel):
+    """Facility (restaurant zone) creation payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: RequiredStr = Field(max_length=80)
+    location_type: OptionalStr = Field(default=None, max_length=40)
+    description: OptionalStr = Field(default=None, max_length=200)
+
+
+class FacilityUpdate(BaseModel):
+    """Facility partial update payload."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: RequiredStr | None = Field(default=None, max_length=80)
+    location_type: OptionalStr = Field(default=None, max_length=40)
+    description: OptionalStr = Field(default=None, max_length=200)
+
+
+class FacilityResponse(BaseModel):
+    """Facility JSON representation."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    restaurant_id: int
+    name: str
+    location_type: str | None
+    description: str | None
+
+
 class TableCreate(BaseModel):
     """Table creation payload."""
 
@@ -26,6 +58,7 @@ class TableCreate(BaseModel):
 
     name: RequiredStr = Field(max_length=40)
     capacity: int
+    facility_id: int | None = Field(default=None, ge=1, le=2**31 - 1)
 
     @field_validator("capacity", mode="before")
     @classmethod
@@ -40,6 +73,7 @@ class TableUpdate(BaseModel):
 
     name: RequiredStr | None = Field(default=None, max_length=40)
     capacity: int | None = None
+    facility_id: int | None = Field(default=None, ge=1, le=2**31 - 1)
 
     @field_validator("capacity", mode="before")
     @classmethod
@@ -61,6 +95,7 @@ class TableResponse(BaseModel):
 
     id: int
     restaurant_id: int
+    facility_id: int | None = None
     name: str
     capacity: int
     status: Literal["libre", "ocupada"]

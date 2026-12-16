@@ -1,17 +1,89 @@
-"""Business rules for restaurant tables."""
+"""Business rules for restaurant tables and facilities."""
 
 import sqlalchemy as sa
 from sqlalchemy.orm import Session
 
 from app.billing.service import open_lines_query, pending_bills
-from app.core.errors import ConflictError
+from app.core.errors import ConflictError, NotFoundError
 from app.core.queries import get_active
 from app.core.utils import utcnow
 from app.orders.models import Order, OrderItem
 from app.reservations.service import cancel_future_for_table, count_future_for_table
 from app.restaurants.models import Restaurant
-from app.tables.models import RestaurantTable
-from app.tables.schemas import PendingBillSummary, TableCreate, TableDetailResponse, TableResponse, TableUpdate
+from app.tables.models import Facility, RestaurantTable
+from app.tables.schemas import (
+    FacilityCreate,
+    FacilityUpdate,
+    PendingBillSummary,
+    TableCreate,
+    TableDetailResponse,
+    TableResponse,
+    TableUpdate,
+)
+
+
+def get_facility(db: Session, facility_id: int) -> Facility:
+    """Fetch an active facility belonging to an active restaurant."""
+    facility = get_active(db, Facility, facility_id)
+    get_active(db, Restaurant, facility.restaurant_id)
+    return facility
+
+
+def list_facilities(db: Session, restaurant_id: int) -> list[Facility]:
+    """List active facilities for a restaurant ordered by ID."""
+    return list(
+        db.scalars(
+            sa.select(Facility)
+            .where(Facility.restaurant_id == restaurant_id, Facility.deleted_at.is_(None))
+            .order_by(Facility.id)
+        )
+    )
+
+
+def create_facility(db: Session, restaurant: Restaurant, payload: FacilityCreate) -> Facility:
+    """Create a restaurant zone/facility."""
+    facility = Facility(
+        restaurant_id=restaurant.id,
+        name=payload.name,
+        location_type=payload.location_type,
+        description=payload.description,
+    )
+    db.add(facility)
+    db.commit()
+    return facility
+
+
+def update_facility(db: Session, facility: Facility, payload: FacilityUpdate) -> Facility:
+    """Update a restaurant zone/facility."""
+    fields = payload.model_fields_set
+    if "name" in fields and payload.name is not None:
+        facility.name = payload.name
+    if "location_type" in fields:
+        facility.location_type = payload.location_type
+    if "description" in fields:
+        facility.description = payload.description
+    db.commit()
+    return facility
+
+
+def archive_facility(db: Session, facility: Facility) -> None:
+    """Soft-delete a facility and detach any active tables assigned to it."""
+    db.execute(
+        sa.update(RestaurantTable)
+        .where(RestaurantTable.facility_id == facility.id, RestaurantTable.deleted_at.is_(None))
+        .values(facility_id=None)
+    )
+    facility.deleted_at = utcnow()
+    db.commit()
+
+
+def _validate_facility_for_restaurant(db: Session, restaurant_id: int, facility_id: int | None) -> int | None:
+    if facility_id is None:
+        return None
+    facility = db.get(Facility, facility_id)
+    if facility is None or facility.deleted_at is not None or facility.restaurant_id != restaurant_id:
+        raise NotFoundError("La zona no existe en este restaurante.")
+    return facility.id
 
 
 def get_table(db: Session, table_id: int) -> RestaurantTable:
@@ -68,6 +140,7 @@ def table_response(
     return TableResponse(
         id=table.id,
         restaurant_id=table.restaurant_id,
+        facility_id=table.facility_id,
         name=table.name,
         capacity=table.capacity,
         status="ocupada" if occupied else "libre",
@@ -81,6 +154,7 @@ def table_detail_response(db: Session, table: RestaurantTable) -> TableDetailRes
     return TableDetailResponse(
         id=table.id,
         restaurant_id=table.restaurant_id,
+        facility_id=table.facility_id,
         name=table.name,
         capacity=table.capacity,
         status="ocupada" if is_occupied(db, table.id) else "libre",
@@ -91,8 +165,10 @@ def table_detail_response(db: Session, table: RestaurantTable) -> TableDetailRes
 
 def create_table(db: Session, restaurant: Restaurant, payload: TableCreate) -> RestaurantTable:
     """Create a new table inside a restaurant."""
+    facility_id = _validate_facility_for_restaurant(db, restaurant.id, payload.facility_id)
     table = RestaurantTable(
         restaurant_id=restaurant.id,
+        facility_id=facility_id,
         name=payload.name,
         capacity=payload.capacity,
     )
@@ -102,11 +178,14 @@ def create_table(db: Session, restaurant: Restaurant, payload: TableCreate) -> R
 
 
 def update_table(db: Session, table: RestaurantTable, payload: TableUpdate) -> RestaurantTable:
-    """Update table name or capacity."""
-    if payload.name is not None:
+    """Update table name, capacity, or facility."""
+    fields = payload.model_fields_set
+    if "name" in fields and payload.name is not None:
         table.name = payload.name
-    if payload.capacity is not None:
+    if "capacity" in fields and payload.capacity is not None:
         table.capacity = payload.capacity
+    if "facility_id" in fields:
+        table.facility_id = _validate_facility_for_restaurant(db, table.restaurant_id, payload.facility_id)
     db.commit()
     return table
 

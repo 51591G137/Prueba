@@ -1,6 +1,6 @@
-"""Business rules for item-by-item split billing, payments, and voiding."""
+"""Business rules for item-by-item split billing, bar bills, tax breakdown, and receipts."""
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 import sqlalchemy as sa
@@ -8,10 +8,19 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
 from app.billing.models import Bill, BillItem
-from app.billing.schemas import BillIssueRequest, BillLineResponse, BillPayRequest, BillResponse
+from app.billing.schemas import (
+    BarBillIssueRequest,
+    BillIssueRequest,
+    BillLineResponse,
+    BillPayRequest,
+    BillReceiptResponse,
+    BillResponse,
+    ReceiptRestaurantHeader,
+    TaxBreakdownLine,
+)
 from app.core.errors import ConflictError, NotFoundError, ValidationAppError
 from app.core.locks import lock_row
-from app.core.utils import iso_utc, line_total, money, utcnow
+from app.core.utils import CENT, iso_utc, line_total, money, utcnow
 from app.orders.models import CANCELLED, Order, OrderItem
 from app.payments.models import PaymentMethod
 from app.restaurants.models import Restaurant
@@ -111,22 +120,70 @@ def unbilled_lines(db: Session, table_id: int) -> dict[int, tuple[OrderItem, int
     return {line.id: (line, line.quantity - amounts.get(line.id, (0, 0))[0]) for line in lines}
 
 
+def unbilled_bar_lines(
+    db: Session,
+    restaurant_id: int,
+    order_id: int | None = None,
+) -> dict[int, tuple[OrderItem, int]]:
+    """Return {order_item_id: (OrderItem, remaining_unbilled_qty)} for bar orders (table_id IS NULL)."""
+    stmt = (
+        sa.select(OrderItem)
+        .join(Order, Order.id == OrderItem.order_id)
+        .where(
+            Order.restaurant_id == restaurant_id,
+            Order.table_id.is_(None),
+            OrderItem.status != CANCELLED,
+            OrderItem.quantity > billed_quantity(),
+        )
+    )
+    if order_id is not None:
+        stmt = stmt.where(Order.id == order_id)
+    lines = list(db.scalars(stmt.order_by(OrderItem.id)))
+    amounts = line_amounts(db, [line.id for line in lines])
+    return {line.id: (line, line.quantity - amounts.get(line.id, (0, 0))[0]) for line in lines}
+
+
 def bill_lines(db: Session, bill: Bill) -> list[BillLineResponse]:
-    """Return bill lines merged by (item_name, unit_price)."""
-    merged: dict[tuple[str, Decimal], int] = {}
+    """Return bill lines merged by (item_name, unit_price, tax_rate)."""
+    merged: dict[tuple[str, Decimal, Decimal], int] = {}
     items = db.scalars(sa.select(BillItem).where(BillItem.bill_id == bill.id).order_by(BillItem.id))
     for item in items:
-        key = (item.item_name, money(item.unit_price))
+        key = (item.item_name, money(item.unit_price), money(item.tax_rate))
         merged[key] = merged.get(key, 0) + item.quantity
     return [
         BillLineResponse(
             name=name,
             unit_price=price,
+            tax_rate=rate,
             quantity=quantity,
             subtotal=line_total(price, quantity),
         )
-        for (name, price), quantity in merged.items()
+        for (name, price, rate), quantity in merged.items()
     ]
+
+
+def compute_tax_breakdown(lines: list[BillLineResponse]) -> list[TaxBreakdownLine]:
+    """Compute exact Decimal IVA/IGIC breakdown grouped by tax_rate (P1.3)."""
+    gross_by_rate: dict[Decimal, Decimal] = {}
+    for line in lines:
+        rate = money(line.tax_rate)
+        gross_by_rate[rate] = gross_by_rate.get(rate, Decimal("0.00")) + money(line.subtotal)
+
+    breakdown: list[TaxBreakdownLine] = []
+    for rate in sorted(gross_by_rate):
+        gross = money(gross_by_rate[rate])
+        divisor = Decimal("1.00") + (rate / Decimal("100"))
+        base = (gross / divisor).quantize(CENT, rounding=ROUND_HALF_UP)
+        tax_amount = money(gross - base)
+        breakdown.append(
+            TaxBreakdownLine(
+                tax_rate=rate,
+                tax_base=base,
+                tax_amount=tax_amount,
+                gross_total=gross,
+            )
+        )
+    return breakdown
 
 
 def bill_response(
@@ -143,6 +200,8 @@ def bill_response(
         else:
             found = db.get(PaymentMethod, bill.payment_method_id)
             method = found.name if found else None
+    lines = bill_lines(db, bill) if with_lines else None
+    breakdown = compute_tax_breakdown(lines) if lines is not None else None
     return BillResponse(
         id=bill.id,
         restaurant_id=bill.restaurant_id,
@@ -156,7 +215,39 @@ def bill_response(
         total=money(bill.total),
         payment_method_id=bill.payment_method_id,
         payment_method=method,
-        lines=bill_lines(db, bill) if with_lines else None,
+        lines=lines,
+        tax_breakdown=breakdown,
+    )
+
+
+def build_receipt(db: Session, bill: Bill) -> BillReceiptResponse:
+    """Build printable receipt payload including restaurant header and tax breakdown (P1.5)."""
+    restaurant = db.get(Restaurant, bill.restaurant_id)
+    if restaurant is None or restaurant.deleted_at is not None:
+        raise NotFoundError("No encontrado.")
+    issued_by = db.get(User, bill.user_id) if bill.user_id is not None else None
+    method = db.get(PaymentMethod, bill.payment_method_id) if bill.payment_method_id is not None else None
+    lines = bill_lines(db, bill)
+    return BillReceiptResponse(
+        restaurant=ReceiptRestaurantHeader(
+            id=restaurant.id,
+            name=restaurant.name,
+            address=restaurant.address,
+            phone=restaurant.phone,
+            timezone=restaurant.timezone,
+        ),
+        bill_id=bill.id,
+        status=bill_status(bill),
+        table=bill.table_name,
+        issued_by_username=issued_by.username if issued_by else None,
+        open_datetime=iso_utc(bill.open_datetime),
+        close_datetime=iso_utc(bill.close_datetime),
+        voided_at=iso_utc(bill.voided_at),
+        payment_method=method.name if method else None,
+        lines=lines,
+        tax_breakdown=compute_tax_breakdown(lines),
+        total=money(bill.total),
+        fiscal_qr_placeholder=None,
     )
 
 
@@ -186,7 +277,7 @@ def restaurant_bills(db: Session, restaurant_id: int, limit: int = 100) -> list[
 
 
 def _parse_selection(
-    payload: BillIssueRequest | None,
+    payload: BillIssueRequest | BarBillIssueRequest | None,
     available: dict[int, tuple[OrderItem, int]],
 ) -> list[tuple[OrderItem, int]]:
     if payload is None or payload.items is None:
@@ -211,22 +302,20 @@ def _parse_selection(
     return selection
 
 
-def issue_bill(
+def _persist_bill(
     db: Session,
-    table: RestaurantTable,
+    *,
+    restaurant_id: int,
+    table_id: int | None,
+    table_name: str,
     user: User,
-    payload: BillIssueRequest | None,
+    selection: list[tuple[OrderItem, int]],
 ) -> Bill:
-    """Issue a bill for selected or all remaining unbilled items on a table."""
-    lock_row(db, table)
-    selection = _parse_selection(payload, unbilled_lines(db, table.id))
-    if not selection:
-        raise ConflictError("No hay nada que facturar en esta mesa.")
     total = sum((line_total(line.unit_price, quantity) for line, quantity in selection), Decimal("0.00"))
     bill = Bill(
-        restaurant_id=table.restaurant_id,
-        table_id=table.id,
-        table_name=table.name,
+        restaurant_id=restaurant_id,
+        table_id=table_id,
+        table_name=table_name,
         user_id=user.id,
         total=money(total),
     )
@@ -239,11 +328,56 @@ def issue_bill(
                 order_item_id=line.id,
                 item_name=line.item_name,
                 unit_price=money(line.unit_price),
+                tax_rate=money(line.tax_rate),
                 quantity=quantity,
             )
         )
     db.commit()
     return bill
+
+
+def issue_bill(
+    db: Session,
+    table: RestaurantTable,
+    user: User,
+    payload: BillIssueRequest | None,
+) -> Bill:
+    """Issue a bill for selected or all remaining unbilled items on a table."""
+    lock_row(db, table)
+    selection = _parse_selection(payload, unbilled_lines(db, table.id))
+    if not selection:
+        raise ConflictError("No hay nada que facturar en esta mesa.")
+    return _persist_bill(
+        db,
+        restaurant_id=table.restaurant_id,
+        table_id=table.id,
+        table_name=table.name,
+        user=user,
+        selection=selection,
+    )
+
+
+def issue_bar_bill(
+    db: Session,
+    restaurant: Restaurant,
+    user: User,
+    payload: BarBillIssueRequest | None,
+) -> Bill:
+    """Issue a bill for bar/counter orders without a table (P1.1)."""
+    lock_row(db, restaurant)
+    order_id = payload.order_id if payload is not None else None
+    label = (payload.table_name if payload is not None and payload.table_name else None) or "Barra"
+    selection = _parse_selection(payload, unbilled_bar_lines(db, restaurant.id, order_id=order_id))
+    if not selection:
+        raise ConflictError("No hay nada que facturar en barra.")
+    return _persist_bill(
+        db,
+        restaurant_id=restaurant.id,
+        table_id=None,
+        table_name=label,
+        user=user,
+        selection=selection,
+    )
 
 
 def pay_bill(db: Session, bill: Bill, payload: BillPayRequest) -> Bill:

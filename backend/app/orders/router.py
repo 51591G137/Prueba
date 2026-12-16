@@ -1,13 +1,24 @@
-"""Order and order-item endpoints."""
+"""Order, bar order, kitchen queue, and order-item endpoints."""
 
-from fastapi import APIRouter, status
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query, status
 
 from app.access.service import has_privilege, require_privilege, require_restaurant_member
 from app.core.dependencies import CurrentUserDep, DbDep
 from app.core.errors import PermissionDeniedError
+from app.core.queries import get_active
 from app.orders import service
 from app.orders.models import CANCELLED, Order
-from app.orders.schemas import OrderCreate, OrderLineUpdate, OrderResponse, OrderUpdate
+from app.orders.schemas import (
+    KitchenItemResponse,
+    LineStatusLiteral,
+    OrderCreate,
+    OrderLineUpdate,
+    OrderResponse,
+    OrderUpdate,
+)
+from app.restaurants.models import Restaurant
 from app.tables.service import get_table
 from app.users.models import User
 
@@ -65,6 +76,53 @@ def create_order(
     require_privilege(db, current_user, table.restaurant_id, "orders.create")
     order = service.create_order(db, table, current_user, payload)
     return service.order_response(db, order)
+
+
+@router.get("/api/restaurants/{restaurant_id}/bar/orders", response_model=list[OrderResponse])
+def list_bar_orders(
+    restaurant_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> list[OrderResponse]:
+    """List open bar/counter orders without a table (requires orders.view; P1.1)."""
+    get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant_id, "orders.view")
+    return service.open_bar_orders(db, restaurant_id)
+
+
+@router.post(
+    "/api/restaurants/{restaurant_id}/bar/orders",
+    response_model=OrderResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_bar_order(
+    restaurant_id: int,
+    payload: OrderCreate,
+    db: DbDep,
+    current_user: CurrentUserDep,
+) -> OrderResponse:
+    """Create a bar/counter order without a table (requires orders.create; P1.1)."""
+    restaurant = get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant.id, "orders.create")
+    order = service.create_bar_order(db, restaurant, current_user, payload)
+    return service.order_response(db, order)
+
+
+@router.get(
+    "/api/restaurants/{restaurant_id}/kitchen/items",
+    response_model=list[KitchenItemResponse],
+)
+def list_kitchen_items(
+    restaurant_id: int,
+    db: DbDep,
+    current_user: CurrentUserDep,
+    station: Literal["cocina", "barra", "todos"] = Query(default="cocina"),
+    line_status: Annotated[LineStatusLiteral | None, Query(alias="status")] = None,
+) -> list[KitchenItemResponse]:
+    """List kitchen or bar preparation queue items (requires orders.view; P1.4)."""
+    get_active(db, Restaurant, restaurant_id)
+    require_privilege(db, current_user, restaurant_id, "orders.view")
+    return service.kitchen_queue(db, restaurant_id, station=station, status=line_status)
 
 
 @router.get("/api/orders/{order_id}", response_model=OrderResponse)
